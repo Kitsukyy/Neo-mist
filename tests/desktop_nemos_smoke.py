@@ -179,7 +179,7 @@ def smoke_stage(stage, data_home, config):
                         "id": fixture["memory_id"], "revision": 1,
                         "text": "Correção: prefiro explicações detalhadas"}),
                     text=True, capture_output=True, check=True, timeout=20,
-                    env=dict(os.environ, PYTHONPATH=str(Path(__file__).parents[1] / "src")))
+                    env=dict(os.environ))
                 external = json.loads(result.stdout)
                 if external.get("error"):
                     failure.append("Correção concorrente no motor falhou: " + external["error"])
