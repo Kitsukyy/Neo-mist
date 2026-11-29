@@ -27,6 +27,76 @@ def runner():
 
 
 class IdentityEvaluationTests(unittest.TestCase):
+    def test_selected_mode_does_not_probe_known_unavailable_model(self):
+        module = runner()
+        with tempfile.TemporaryDirectory() as directory:
+            for case_set,count in (('operational',4),('correctness',6),
+                                   ('phase89-quality-diagnostic-v0636',4)):
+                output = Path(directory) / case_set
+                manifest = module.run(output, case_set=case_set, modes=('FAST',))
+                self.assertEqual(manifest['planned_scenarios'], count)
+                self.assertEqual(manifest['completed_scenarios'], count)
+                records = json.loads((output / 'results.json').read_text())
+                self.assertEqual({row['mode'] for row in records}, {'FAST'})
+                if case_set == 'phase89-quality-diagnostic-v0636':
+                    self.assertEqual(manifest['cases_file'], 'phase89-quality-diagnostic-v0636.json')
+                    self.assertEqual(manifest['quality_status'], 'not_measured_simulation')
+                    self.assertEqual([row['case'] for row in records], [
+                        'unique-order-unseen', 'arithmetic-unseen',
+                        'report-summary-unseen', 'insufficient-data-unseen'])
+                if case_set == 'correctness':
+                    self.assertEqual(sum(len(row['turns']) for row in records),7)
+                    self.assertEqual(records[-1]['turns'][1]['index'],1)
+            for modes in ((), ('AUTO',), ('FAST', 'FAST')):
+                rejected = Path(directory) / 'rejected'
+                with self.assertRaises(ValueError):
+                    module.run(rejected, modes=modes)
+                self.assertFalse(rejected.exists())
+
+    def test_candidate_config_is_isolated_and_requires_explicit_external_mode(self):
+        module = runner()
+        with tempfile.TemporaryDirectory() as directory:
+            config = Path(directory) / 'candidate'
+            config.mkdir()
+            for name in ('constitution.json', 'personality.json'):
+                (config / name).write_bytes((ROOT / 'examples/nvidia' / name).read_bytes())
+            settings = json.loads((ROOT / 'examples/nvidia/settings.json').read_text())
+            for model in settings['models']:
+                model['model_id'] = 'synthetic/candidate'
+                model['enable_thinking'] = False
+            (config / 'settings.json').write_text(json.dumps(settings))
+            output = Path(directory) / 'run'
+            with self.assertRaises(ValueError):
+                module.run(output, config_dir=config)
+            self.assertFalse(output.exists())
+            connections = []
+            def connect(*args, **kwargs):
+                connection = Connection()
+                connections.append(connection)
+                return connection
+            with patch('mist.nvidia.http.client.HTTPSConnection', side_effect=connect):
+                manifest = module.run(output, real=True, api_key=SYNTHETIC_KEY,
+                                      config_dir=config, case_set='correctness', modes=('FAST',))
+            bodies = [json.loads(request[2]['body']) for c in connections for request in c.requests]
+            self.assertEqual({body['model'] for body in bodies}, {'synthetic/candidate'})
+            self.assertEqual(manifest['completed_scenarios'], 6)
+            self.assertFalse(manifest['settings']['models'][0]['enable_thinking'])
+            self.assertNotIn(SYNTHETIC_KEY, (output / 'manifest.json').read_text())
+            self.assertEqual(json.loads((ROOT / 'examples/nvidia/settings.json').read_text())['models'][0]['model_id'],
+                             'nvidia/nemotron-3-super-120b-a12b')
+
+    def test_operational_scenarios_offline_are_flow_checks_not_behavioral_approval(self):
+        module = runner()
+        with tempfile.TemporaryDirectory() as directory, patch.object(socket, 'socket', side_effect=AssertionError('network forbidden')):
+            output = Path(directory) / 'operational'
+            manifest = module.run(output, case_set='operational')
+            self.assertEqual(manifest['cases_file'], 'operational-cases.json')
+            self.assertEqual(manifest['completed_scenarios'], 8)
+            self.assertEqual(manifest['quality_status'], 'not_measured_simulation')
+            self.assertEqual(len(manifest['core_sha256']), 64)
+            records = json.loads((output / 'results.json').read_text())
+            self.assertTrue(all(row['simulated'] for row in records))
+
     def setUp(self):
         gate = patch('mist.nvidia.NVIDIA_REQUEST_GATE', synthetic_gate())
         gate.start()
@@ -42,6 +112,22 @@ class IdentityEvaluationTests(unittest.TestCase):
         self.assertEqual(manifest['attempted_scenarios'], 1)
         self.assertEqual(len(provider.calls), 1)
 
+    def test_strict_quality_run_stops_after_invalid_truncated_response(self):
+        module = runner()
+        application, provider, _ = app('unused')
+        provider.error = MistError(ErrorCode.INVALID_RESPONSE)
+        with tempfile.TemporaryDirectory() as directory, patch.object(module, 'create_application', return_value=application):
+            output = Path(directory) / 'run'
+            manifest = module.run(output, case_set='phase89-quality-diagnostic-v0636',
+                                  modes=('FAST',), stop_on_provider_failure=True)
+            records = json.loads((output / 'results.json').read_text())
+        self.assertTrue(manifest['stopped'])
+        self.assertEqual(manifest['planned_scenarios'], 4)
+        self.assertEqual(manifest['attempted_scenarios'], 1)
+        self.assertEqual(manifest['completed_scenarios'], 0)
+        self.assertEqual(len(provider.calls), 1)
+        self.assertEqual(records[0]['turns'][0]['error'], 'INVALID_RESPONSE')
+
     def test_evaluation_metadata_excludes_strings_booleans_secrets_and_unknown_reason(self):
         module = runner()
         provider = SimpleNamespace(last_usage={'total_tokens': 3, 'prompt_tokens': True,
@@ -49,7 +135,12 @@ class IdentityEvaluationTests(unittest.TestCase):
             last_finish_reason=SYNTHETIC_KEY)
         application = SimpleNamespace(gateway=SimpleNamespace(providers={'nvidia': provider}))
         self.assertEqual(module.provider_metadata(application),
-                         {'usage': {'total_tokens': 3}, 'finish_reason': None})
+                         {'usage': {'total_tokens': 3}, 'finish_reason': None, 'http_status': None})
+        for status in (200,429,503,None,True,False,-1,600,SYNTHETIC_KEY):
+            provider.last_http_status=status
+            expected=status if type(status) is int and 100<=status<=599 else None
+            self.assertEqual(module.provider_metadata(application)['http_status'],expected)
+            self.assertNotIn(SYNTHETIC_KEY,json.dumps(module.provider_metadata(application)))
 
     def test_hidden_key_is_forwarded_only_to_application(self):
         module = runner()
@@ -134,7 +225,7 @@ class IdentityEvaluationTests(unittest.TestCase):
         messages = provider.calls[-1].request.messages
         self.assertIn('direta e concisa', messages[0].content)
         self.assertEqual(messages[-1].content, 'Agora em uma frase')
-        self.assertIn('Pedidos explícitos atuais de formato e extensão prevalecem', messages[0].content)
+        self.assertIn('O pedido explícito atual de formato e extensão prevalece', messages[0].content)
 
     def test_offline_evaluation_never_measures_fake_quality_or_opens_network(self):
         with tempfile.TemporaryDirectory() as directory, patch.object(socket, 'socket', side_effect=AssertionError('network forbidden')):
@@ -182,6 +273,32 @@ class IdentityEvaluationTests(unittest.TestCase):
             self.assertEqual(manifest['completed_scenarios'], 0)
             self.assertTrue(all(record['review'] is None for record in results))
             self.assertTrue(all(len(record['turns']) == 1 and record['turns'][0]['error'] == 'PROVIDER_UNAVAILABLE' for record in results))
+
+    def test_candidate_qualification_can_stop_without_reprobing_unavailable_model(self):
+        module = runner()
+        application, provider, _ = app('unused')
+        provider.error = MistError(ErrorCode.PROVIDER_UNAVAILABLE)
+        with tempfile.TemporaryDirectory() as directory, patch.object(module, 'create_application', return_value=application):
+            output = Path(directory) / 'run'
+            manifest = module.run(output, stop_on_unavailable=True)
+            self.assertTrue(manifest['stopped'])
+            self.assertTrue(manifest['stop_on_unavailable'])
+            self.assertEqual(manifest['completed_scenarios'], 0)
+            self.assertEqual(manifest['attempted_scenarios'], 1)
+            self.assertEqual(len(provider.calls), 1)
+            self.assertEqual(json.loads((output / 'results.json').read_text())[0]['turns'][0]['error'],
+                             'PROVIDER_UNAVAILABLE')
+
+    def test_availability_probe_uses_one_turn_per_selected_candidate_without_quality_approval(self):
+        module = runner()
+        with tempfile.TemporaryDirectory() as directory, patch.object(socket, 'socket', side_effect=AssertionError('network forbidden')):
+            output = Path(directory) / 'probe'
+            manifest = module.run(output, case_set='availability')
+            records = json.loads((output / 'results.json').read_text())
+            self.assertEqual(manifest['planned_scenarios'], 2)
+            self.assertEqual(sum(len(row['turns']) for row in records), 2)
+            self.assertEqual(manifest['quality_status'], 'not_measured_simulation')
+            self.assertTrue(all(row['review'] is None for row in records))
 
     def test_audit_suspension_stops_evaluation(self):
         module = runner()

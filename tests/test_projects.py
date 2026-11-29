@@ -230,3 +230,29 @@ class ProjectTests(unittest.TestCase):
             self.assert_error(ErrorCode.PROJECT_UNAVAILABLE,lambda:self.store.export(path))
         self.assertFalse(path.exists())
         self.assertEqual(self.memory._db.execute("SELECT count(*) FROM projects.events WHERE operation='export_projects'").fetchone()[0],0)
+
+
+    def test_malformed_unicode_project_and_task_text_preserves_existing_records(self):
+        project=self.project()
+        task=self.store.add_task('aurora','Tarefa válida 🐍',source())
+        for text in ('inválido\ud800','inválido\udfff'):
+            operations=(
+                lambda:self.store.create('novo',text,'objetivo',source()),
+                lambda:self.store.create('novo','nome',text,source()),
+                lambda:self.store.update('aurora',source(),name=text),
+                lambda:self.store.update('aurora',source(),objective=text),
+                lambda:self.store.add_task('aurora',text,source()),
+                lambda:self.store.update_task('aurora',task.id,source(),title=text),
+            )
+            for index,operation in enumerate(operations):
+                with self.subTest(text=ascii(text),operation=index):
+                    events=self.memory._db.execute('SELECT count(*) FROM projects.events').fetchone()[0]
+                    self.assert_error(ErrorCode.PROJECT_INVALID,operation)
+                    self.assertEqual(self.memory._db.execute('SELECT count(*) FROM projects.events').fetchone()[0],events)
+                    self.assertEqual(self.store.get('aurora'),project)
+                    self.assertEqual(self.store.tasks('aurora'),(task,))
+        self.memory.close()
+        self.memory=MemoryStore(self.root/'state');self.store=ProjectStore(self.memory)
+        self.assertEqual(self.store.get('aurora'),project)
+        self.assertEqual(self.store.tasks('aurora'),(task,))
+        self.assertEqual(len(self.store.list()),1)

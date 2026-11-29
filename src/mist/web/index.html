@@ -37,6 +37,7 @@
           </form>
           <div class="conversation-options"><label>Modelo <select id="mode"><option value="AUTO">Automático</option><option value="FAST">Rápido</option><option value="PRIMARY">Principal</option></select></label><label>Resposta <select id="style"><option value="auto">Automática</option><option value="concise">Concisa</option><option value="detailed">Detalhada</option></select></label><span id="busy-label" role="status"></span></div>
           <p id="chat-help" class="fine-print"></p>
+          <label class="fine-print"><input id="use-continuity" type="checkbox"> Usar contexto local deste projeto nesta resposta</label>
         </div>
       </section>
       <section id="tasks-panel" class="panel content-panel" aria-label="Projetos e tarefas" hidden>
@@ -46,12 +47,31 @@
         <div class="list-heading"><h3>Suas tarefas</h3><button id="new-task" class="primary">＋ Adicionar tarefa</button></div>
         <div id="tasks" class="cards"></div>
         <p class="fine-print">O progresso vem dos estados que você registra. A Mist não executa tarefas automaticamente.</p>
+        <div class="actions"><button id="show-continuity">Revisar continuidade</button><button id="new-decision">Guardar decisão</button></div>
+        <section id="continuity-card" class="card" aria-label="Continuidade do projeto" hidden><h3>De onde continuar</h3><div id="continuity-content"></div></section>
       </section>
       <section id="memories-panel" class="panel content-panel" aria-label="Memórias" hidden>
         <div class="section-heading"><div><span class="eyebrow">CONTINUIDADE COM CONTROLE</span><h2>O que a Mist lembra</h2></div><button id="new-memory" class="primary">＋ Guardar memória</button></div>
-        <p class="muted">Declarações reconhecidas são guardadas automaticamente, somente no seu computador. Você pode revisar, corrigir ou excluir.</p>
+        <p id="memory-help" class="muted">Você pode revisar, corrigir ou excluir suas memórias.</p>
+        <details class="card"><summary>Privacidade e funcionamento</summary>
+          <p id="memory-backend" class="muted"></p>
+          <label class="control-line"><input id="memory-usage" type="checkbox"> Usar memórias nesta execução</label>
+          <p class="fine-print">Pausa recuperação e captura. Projetos, transcrições e recibos usam seus mecanismos próprios. Reiniciar usa a configuração de início.</p>
+          <label class="control-line"><input id="memory-automatic" type="checkbox"> Capturar declarações automaticamente</label>
+          <label class="control-line"><input id="memory-experiences" type="checkbox"> Guardar experiências das tarefas com ferramentas</label>
+          <label class="control-line">Validade das novas experiências (dias) <input id="experience-days" type="number" min="1" max="365" value="30"></label>
+          <button id="save-memory-options">Salvar escolhas</button><button id="purge-memory">Aplicar exclusões vencidas</button>
+          <p id="embedding-status" class="fine-print"></p>
+          <p class="fine-print">Inspecionar não carrega modelos nem chama APIs. Embeddings externos têm consentimento, consulta e orçamento próprios.</p>
+        </details>
         <label class="search-label"><span class="sr-only">Filtrar memórias exibidas</span><input id="memory-search" type="search" placeholder="Buscar nas memórias exibidas…"></label>
         <p id="memory-count" class="fine-print"></p><div id="memories" class="cards"></div>
+        <section id="native-memory-area" hidden>
+          <div class="list-heading"><h3>Pesquisa e experiências</h3><div class="actions"><button id="show-readings">Selecionar evidência lida</button><button id="new-conclusion">Guardar conclusão</button></div></div>
+          <p id="source-selection" class="fine-print"></p><div id="reading-receipts" class="cards"></div>
+          <div id="native-records" class="cards"></div>
+          <section id="native-inspector" class="card" tabindex="-1" aria-label="Origens e versões da memória" hidden><div class="card-top"><h3>Origens e versões</h3><button id="close-inspector">Fechar detalhes</button></div><div id="native-detail"></div></section>
+        </section>
       </section>
       <footer>Mist <span id="version"></span><span>Autonomia 0 · ferramentas desabilitadas</span></footer>
     </main>

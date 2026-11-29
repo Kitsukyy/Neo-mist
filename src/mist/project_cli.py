@@ -11,7 +11,7 @@ HELP = (
     '/projects tasks [ID] | add ID TEXTO | task ID UUID STATUS\n'
     '/projects edit-task ID UUID TEXTO | priority ID UUID baixa|normal|alta\n'
     '/projects due ID UUID AAAA-MM-DD|none | delete-task ID UUID\n'
-    '/projects progress [ID] | export ARQUIVO\n'
+    '/projects progress [ID] | next [ID] | export ARQUIVO\n'
     'STATUS: pendente | andamento | bloqueada | concluida | cancelada.\n'
     'Projetos e tarefas ficam locais. Progresso é declarado pelo usuário.'
 )
@@ -48,6 +48,19 @@ def project_command(app,line):
     if operation=='use' and len(args)==1:
         item=app.use_project(args[0])
         return f'Projeto atual: {item.key} — {item.name}. Contexto transitório limpo; memórias neste escopo.'
+    if operation == 'next' and len(args) <= 1:
+        key = args[0] if args else app.project
+        if key is None:
+            raise MistError(ErrorCode.PROJECT_INVALID)
+        result = store.next_step(key)
+        heading = ('Sugestão local, sem executar ou alterar tarefas. Critério: andamento antes de pendentes; '
+                   'depois prioridade alta/normal/baixa, prazo anterior e ordem de criação. '
+                   'Sem estimativa de esforço, avaliação de dependências ou envio à API.')
+        counts = ', '.join(f'{STATES[state]}: {result.counts.get(state, 0)}' for state in STATES)
+        if result.task is None:
+            return heading + '\nNenhuma tarefa disponível para sugerir. Isso não confirma a conclusão do projeto.\n' + counts
+        return (heading + f'\nProjeto: {key}; {result.eligible} tarefa(s) elegível(is).\n'
+                + describe_task(result.task) + '\n' + counts)
     if operation in ('show','tasks','progress') and len(args)<=1:
         key=args[0] if args else app.project
         if key is None:raise MistError(ErrorCode.PROJECT_INVALID)

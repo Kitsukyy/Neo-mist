@@ -172,3 +172,13 @@ class OutputTests(unittest.TestCase):
             application.handle("hello", output_contract=schema)
         self.assertEqual(raised.exception.code, ErrorCode.INVALID_INPUT)
         self.assertEqual(provider.calls, [])
+
+
+class ObjectOutputContractTests(unittest.TestCase):
+    def test_object_schema_and_legacy_encoded_compatibility(self):
+        contract=OutputContract(fields=(OutputField(name='arguments',type='object',encoded_object=True),))
+        self.assertEqual(contract.json_schema()['properties']['arguments']['type'],'object')
+        self.assertEqual(contract.validate_output('{"arguments":{"path":"main.py","items":[1,2]}}')['arguments']['items'],[1,2])
+        self.assertEqual(contract.validate_output('{"arguments":"{}"}')['arguments'],'{}')
+        for value in ('{"arguments":null}','{"arguments":[]}','{"arguments":42}'):
+            with self.assertRaises(MistError):contract.validate_output(value)

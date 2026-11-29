@@ -1,0 +1,40 @@
+(() => {
+  const ready = new Promise(resolve => new QWebChannel(qt.webChannelTransport, resolve));
+  const requests = new Map();
+  ready.then(channel => channel.objects.engine.completed.connect((id, raw) => {
+    const request = requests.get(id);
+    if (!request) return;
+    requests.delete(id);
+    const result = JSON.parse(raw);
+    if (result.error) request.reject(new Error(result.error));
+    else request.resolve(result);
+  }));
+  window.MistDesktop = {
+    async generate(messages, model, signal) {
+      const engine = (await ready).objects.engine;
+      signal.throwIfAborted();
+      const id = crypto.randomUUID();
+      return new Promise((resolve, reject) => {
+        const abort = () => {
+          requests.delete(id);
+          engine.cancel(id);
+          reject(new DOMException('Interrompida', 'AbortError'));
+        };
+        signal.addEventListener('abort', abort, {once:true});
+        requests.set(id, {
+          resolve(value) { signal.removeEventListener('abort', abort); resolve(value); },
+          reject(error) { signal.removeEventListener('abort', abort); reject(error); }
+        });
+        engine.submit(id, JSON.stringify({messages, model}));
+      });
+    },
+    async memory(project, operation, payload = {}) {
+      const engine = (await ready).objects.engine;
+      const id = crypto.randomUUID();
+      return new Promise((resolve, reject) => {
+        requests.set(id, {resolve, reject});
+        engine.memory(id, project || '', operation, JSON.stringify(payload));
+      });
+    }
+  };
+})();

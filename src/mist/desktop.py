@@ -1,0 +1,144 @@
+"""Desktop window and single-purpose bridge to the Mist engine."""
+import argparse
+import json
+from pathlib import Path
+import sys
+
+from PyQt6.QtCore import QFile, QIODevice, QObject, QProcess, QStandardPaths, QUrl, pyqtSignal, pyqtSlot
+from PyQt6.QtGui import QIcon
+from PyQt6.QtWebChannel import QWebChannel
+from PyQt6.QtWebEngineCore import QWebEnginePage, QWebEngineProfile, QWebEngineScript, QWebEngineSettings
+from PyQt6.QtWebEngineWidgets import QWebEngineView
+from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
+
+from mist import __version__
+from mist.config import load_config
+
+ASSETS = Path(__file__).with_name("atmosphere")
+
+
+class Engine(QObject):
+    completed = pyqtSignal(str, str)
+
+    def __init__(self, config, state):
+        super().__init__()
+        self.config = config
+        self.state = state
+        self.jobs = {}
+
+    @pyqtSlot(str, str)
+    def submit(self, key, payload):
+        if key in self.jobs or len(self.jobs) >= 4 or len(payload) > 1_000_000:
+            self.completed.emit(key, json.dumps({"error": "Capacidade local excedida."}))
+            return
+        process = QProcess(self)
+        self.jobs[key] = process
+
+        def finish():
+            if self.jobs.pop(key, None) is not process:
+                return
+            try:
+                result = json.loads(bytes(process.readAllStandardOutput()))
+            except (ValueError, UnicodeError):
+                result = {"error": "O processo do motor local foi interrompido."}
+            self.completed.emit(key, json.dumps(result))
+            process.deleteLater()
+
+        process.finished.connect(finish)
+        process.errorOccurred.connect(lambda error: finish() if error == QProcess.ProcessError.FailedToStart else None)
+        args = ["-m", "mist.desktop_worker", "--state", str(self.state)]
+        if self.config:
+            args.extend(["--config-dir", str(self.config)])
+        process.start(sys.executable, args)
+        process.write(payload.encode())
+        process.closeWriteChannel()
+
+    @pyqtSlot(str, str, str, str)
+    def memory(self, key, project, operation, arguments):
+        if operation not in ("list", "inspect", "correct"):
+            self.completed.emit(key, json.dumps({"error": "Operação de memória indisponível."}))
+            return
+        try:
+            payload = json.loads(arguments)
+            payload.update({"kind": "memory", "project": project or None, "operation": operation})
+        except (ValueError, AttributeError):
+            self.completed.emit(key, json.dumps({"error": "Solicitação de memória inválida."}))
+            return
+        self.submit(key, json.dumps(payload, ensure_ascii=False))
+
+    @pyqtSlot(str)
+    def cancel(self, key):
+        process = self.jobs.get(key)
+        if process:
+            process.kill()
+
+    def close(self):
+        for process in list(self.jobs.values()):
+            process.kill()
+            process.waitForFinished(3000)
+
+
+class Page(QWebEnginePage):
+    def acceptNavigationRequest(self, url, kind, is_main_frame):
+        if is_main_frame:
+            return url.toLocalFile() == str(ASSETS / "index.html")
+        return url.toString() in ("about:blank", "about:srcdoc")
+
+
+def main(argv=None):
+    parser = argparse.ArgumentParser(description="Mist Atmosphere desktop")
+    parser.add_argument("--version", action="version", version=__version__)
+    parser.add_argument("--config-dir", type=Path, help="Pasta de configuração do motor local")
+    args = parser.parse_args(argv)
+    app = QApplication([sys.argv[0]])
+    app.setApplicationName("Mist Atmosphere")
+    app.setWindowIcon(QIcon(str(ASSETS / "logo.png")))
+    try:
+        settings, _, _ = load_config(args.config_dir)
+        if any(model.external for model in settings.models):
+            raise ValueError("Escolha uma configuração com modelos locais.")
+    except Exception as exc:
+        QMessageBox.critical(None, "Configuração da Mist", str(exc))
+        return 2
+    state = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))
+    engine = Engine(args.config_dir, state)
+    profile = QWebEngineProfile("Atmosphere", app)
+    view = QWebEngineView()
+    page = Page(profile, view)
+    view.setPage(page)
+    page.settings().setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessFileUrls, False)
+    page.settings().setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, False)
+    channel = QWebChannel(page)
+    channel.registerObject("engine", engine)
+    page.setWebChannel(channel)
+    library = QFile(":/qtwebchannel/qwebchannel.js")
+    if not library.open(QIODevice.OpenModeFlag.ReadOnly):
+        raise RuntimeError("Qt WebChannel indisponível.")
+    catalog = [dict(id=m.id, name=m.id, provider=m.provider, demo=m.provider == "fake", capabilities=["text"]) for m in settings.models]
+    script = QWebEngineScript()
+    script.setWorldId(QWebEngineScript.ScriptWorldId.MainWorld)
+    script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
+    script.setRunsOnSubFrames(False)
+    script.setSourceCode(bytes(library.readAll()).decode() + "\nwindow.mistDesktopCatalog=" +
+                         json.dumps(catalog) + ";\n" + (ASSETS / "bridge.js").read_text())
+    page.scripts().insert(script)
+
+    def download(request):
+        name, _ = QFileDialog.getSaveFileName(view, "Salvar arquivo", request.downloadFileName())
+        if name:
+            path = Path(name)
+            request.setDownloadDirectory(str(path.parent))
+            request.setDownloadFileName(path.name)
+            request.accept()
+
+    profile.downloadRequested.connect(download)
+    app.aboutToQuit.connect(engine.close)
+    view.setWindowTitle("Mist " + __version__)
+    view.resize(1180, 800)
+    view.load(QUrl.fromLocalFile(str(ASSETS / "index.html")))
+    view.show()
+    return app.exec()
+
+
+if __name__ == "__main__":
+    sys.exit(main())

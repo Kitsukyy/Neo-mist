@@ -1,4 +1,5 @@
 import json
+import fcntl
 import os
 import stat
 from datetime import datetime, timezone
@@ -7,6 +8,15 @@ from typing import Protocol
 
 from mist.errors import ErrorCode, MistError
 from mist.schemas import AuditEvent
+from mist.safety import OutputGuard
+
+
+def redact_metadata(event: AuditEvent) -> AuditEvent:
+    """Preserve correlation/reason without copying recognized credential labels."""
+    patterns = OutputGuard()._secret_patterns
+    changes = {name: 'redacted' for name in ('provider', 'model')
+               if any(pattern.search(getattr(event, name)) for pattern in patterns)}
+    return event.model_copy(update=changes) if changes else event
 
 
 class Audit(Protocol):
@@ -27,9 +37,28 @@ class JsonAudit:
                      | getattr(os, "O_NOFOLLOW", 0) | getattr(os, "O_NONBLOCK", 0))
             fd = os.open(self.path, flags, 0o600)
             info = os.fstat(fd)
-            if not stat.S_ISREG(info.st_mode) or info.st_mode & 0o077:
+            if not stat.S_ISREG(info.st_mode) or info.st_uid != os.getuid() or info.st_mode & 0o077 or info.st_nlink != 1:
                 raise OSError("unsafe audit file")
-            payload = event.model_dump(mode="json")
+            # Lock the inode across the whole record, including short writes/fsync.
+            # Per-instance thread locks cannot coordinate Gateway/tools/processes.
+            fcntl.flock(fd, fcntl.LOCK_EX)
+            payload = redact_metadata(event).model_dump(mode="json")
+            if payload.get("execution") is None:
+                payload.pop("execution", None)
+            if payload.get('identity') is None:
+                payload.pop('identity', None)
+            if payload.get('personality') is None:
+                payload.pop('personality', None)
+            if payload.get("context") is None:
+                payload.pop("context", None)
+            if payload.get("temperament") is None:
+                payload.pop("temperament", None)
+            if payload.get("preferences") is None:
+                payload.pop("preferences", None)
+            if payload.get("relationship") is None:
+                payload.pop("relationship", None)
+            if payload.get('initiative') is None:payload.pop('initiative',None)
+            if payload.get('communication') is None:payload.pop('communication',None)
             payload["timestamp"] = datetime.now(timezone.utc).isoformat()
             data = (json.dumps(payload, ensure_ascii=False, allow_nan=False) + "\n").encode("utf-8")
             view = memoryview(data)
