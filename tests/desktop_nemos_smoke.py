@@ -55,10 +55,27 @@ def smoke_stage(stage, data_home, config):
                 print("NEMOS UI seeding projects", flush=True)
                 app.projects.create("project-a", "Projeto A", "Dados exclusivos A", app._source())
                 app.projects.create("project-b", "Projeto B", "Dados exclusivos B", app._source())
-                app.use_project("project-a")
-                app.remember("Segredo de projeto exclusivo PINE-611")
-                app.use_project("project-b")
-                app.remember("Segredo de projeto exclusivo MAPLE-274")
+                from datetime import datetime, timezone
+                from uuid import uuid4
+                from nemos import (Assertion, CreateCommand, EpistemicState, Evidence, MemoryKind,
+                    MemoryRecord, Origin, Sensitivity, Source, Temporal)
+                store = app.require_memory()
+                for project, text in (("project-a", "Segredo de projeto exclusivo PINE-611"),
+                                      ("project-b", "Segredo de projeto exclusivo MAPLE-274")):
+                    scope = store.bridge.scope(project)
+                    record_id, evidence_id = uuid4(), uuid4()
+                    at = datetime.now(timezone.utc)
+                    evidence = Evidence(id=evidence_id, scope=scope, observed_at=at,
+                        source=Source(origin=Origin.USER,
+                            reference="mist-acceptance-fixture:" + str(record_id)))
+                    record = MemoryRecord(schema_version=2, namespace=store.api.storage.namespace,
+                        id=record_id, revision=1, scope=scope, kind=MemoryKind.SEMANTIC,
+                        sensitivity=Sensitivity.LOCAL_ONLY,
+                        assertion=Assertion(content=text, state=EpistemicState.INFERRED,
+                            evidence_ids=(evidence_id,)), temporal=Temporal(recorded_at=at,
+                            updated_at=at), evidence=(evidence,), primary_evidence_id=evidence_id)
+                    store.api.storage.create(CreateCommand(record=record,
+                        grant=store.bridge.grant(scope)))
                 print("NEMOS UI seed complete", flush=True)
             finally:
                 app.close()
