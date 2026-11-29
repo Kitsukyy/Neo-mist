@@ -12,6 +12,7 @@ from PyQt6.QtWebEngineWidgets import QWebEngineView
 from PyQt6.QtWidgets import QApplication
 
 from mist import desktop
+from mist.config import load_config
 
 
 def smoke(config=None, preview=None):
@@ -20,6 +21,8 @@ def smoke(config=None, preview=None):
     seen_replies = set()
     sent = 0
     failure = []
+    settings, _, _ = load_config(config)
+    simulated = all(model.provider == "fake" for model in settings.models)
     second_conversation = False
     reopened_first = False
 
@@ -106,7 +109,7 @@ def smoke(config=None, preview=None):
         assert not failure, failure
         assert len(replies) == 3, "Missing replies after switching between conversations"
         assert list(Path(tmp).rglob("audit.jsonl")), "Engine audit missing"
-        memory_db = next(Path(tmp).rglob("memory.sqlite3"), None)
+        memory_db = next(Path(tmp).rglob("memory.sqlite3"), None) or next(Path(tmp).rglob("nemos.sqlite3"), None)
         assert memory_db is not None, "Persistent engine memory/session store missing"
         with sqlite3.connect(memory_db) as database:
             rows = database.execute("SELECT id,project,data FROM conversations ORDER BY title").fetchall()
@@ -117,7 +120,7 @@ def smoke(config=None, preview=None):
         assert len({session["relationship_owner"] for session in sessions}) == 1, "Conversations used different profile owners"
         for reply in replies:
             print(reply["model"], reply["text"][:180], flush=True)
-            assert bool(config) != ("FakeModel" in reply["text"])
+            assert simulated == ("FakeModel" in reply["text"])
 
 
 if __name__ == "__main__":

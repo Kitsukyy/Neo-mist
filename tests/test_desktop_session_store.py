@@ -64,7 +64,7 @@ class DesktopSessionStoreTests(unittest.TestCase):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
             first = create_application(audit_path=root / "audit.jsonl", memory_dir=root / "state",
-                                       identity_dir=root / "identity")
+                                       identity_dir=root / "identity", memory_backend="nemos")
             session_a, session_b = uuid4(), uuid4()
             try:
                 first.projects.create("project-a", "Projeto A", "", first._source())
@@ -82,7 +82,7 @@ class DesktopSessionStoreTests(unittest.TestCase):
                 first.close()
 
             resumed = create_application(audit_path=root / "audit.jsonl", memory_dir=root / "state",
-                                         identity_dir=root / "identity")
+                                         identity_dir=root / "identity", memory_backend="nemos")
             try:
                 store = SessionStore(resumed.require_memory(), owner=resumed.relationship.owner)
                 store.resume(resumed, str(session_a))
@@ -95,6 +95,10 @@ class DesktopSessionStoreTests(unittest.TestCase):
                 self.assertEqual(resumed.memory.retrieve("beta-318", "project-b")[0].candidate.content,
                                  "Marcador exclusivo beta-318")
                 self.assertEqual(resumed.memory.retrieve("alfa-742", "project-b"), ())
+                resumed.handle("Qual é o marcador exclusivo do projeto B, beta-318?")
+                assembly = resumed.last_memory_assembly.text
+                self.assertIn("beta-318", assembly)
+                self.assertNotIn("alfa-742", assembly)
             finally:
                 resumed.close()
 
