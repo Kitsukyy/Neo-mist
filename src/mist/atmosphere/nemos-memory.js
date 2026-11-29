@@ -162,12 +162,12 @@
         const field = el('textarea'); field.maxLength = 2000; field.required = true;
         field.setAttribute('aria-label', 'Texto corrigido'); field.value = draft;
         field.addEventListener('input', () => { draft = field.value; });
-        const submit = el('button', 'Salvar correção'); submit.type = 'submit';
+        const submit = el('button', 'Salvar correção'); submit.type = 'submit'; submit.disabled = conflict;
         form.append(el('label', 'Corrigir interpretação'), field, submit);
         form.addEventListener('submit', async event => {
           event.preventDefault();
           draft = field.value;
-          if (!draft.trim() || revision == null) return;
+          if (conflict || !draft.trim() || revision == null) return;
           submit.disabled = true; setError('');
           try {
             await window.MistDesktop.memory(project, 'correct', {
