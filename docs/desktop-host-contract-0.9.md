@@ -7,7 +7,7 @@ Revisão de trabalho baseada em `0336c49b9c02f838c0fe8f9ae953f26ae75bc4c9`. O wo
 - `conversation_id` é UUID de sessão do motor. `SessionStore.resume` valida owner/perfil, identidade, modelo, projeto ativo e revisão de memória antes de restaurar estado de geração.
 - `project` é uma chave textual cadastrada no `ProjectStore` do motor. Atmosphere deve manter o vínculo explícito com a chave canônica. IDs próprios do `localStorage` não são aceitos como equivalentes sem esse vínculo.
 - `profile`/owner deriva da identidade carregada pelo host. Não pode ser escolhido pelo browser.
-- Listagem e busca usam `memory_controls.listing(app, limit, offset)`, que aplica `_scopes(app)` e grants do perfil, projeto ativo e memórias globais. `more` indica páginas restantes.
+- Listagem e busca usam `memory_controls.listing(app, limit, offset)`, que aplica `_scopes(app)`, a visibilidade NEMOS por perfil/sessão e grants do perfil, projeto ativo e memórias globais. Isso inclui registros NEMOS nativos e declarações/preferências `mist.memory-item` que o motor permite ler; registros ocultos por perfil ou sessão não entram nos resultados. `more` indica páginas restantes.
 
 ## Operações do adaptador
 
