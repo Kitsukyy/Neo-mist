@@ -1,6 +1,7 @@
 (() => {
   const ready = new Promise(resolve => new QWebChannel(qt.webChannelTransport, resolve));
   const requests = new Map();
+  let activeProject = null;
   ready.then(channel => channel.objects.engine.completed.connect((id, raw) => {
     const request = requests.get(id);
     if (!request) return;
@@ -10,6 +11,10 @@
     else request.resolve(result);
   }));
   window.MistDesktop = {
+    setActiveProject(project) {
+      activeProject = typeof project === 'string' && project ? project : null;
+      window.dispatchEvent(new CustomEvent('mist:engine-project-change', {detail:{project:activeProject}}));
+    },
     async generate(conversationId, project, title, text, model, signal) {
       const engine = (await ready).objects.engine;
       signal.throwIfAborted();
@@ -33,7 +38,7 @@
       const id = crypto.randomUUID();
       return new Promise((resolve, reject) => {
         requests.set(id, {resolve, reject});
-        engine.memory(id, project || '', operation, JSON.stringify(payload));
+        engine.memory(id, project === undefined ? (activeProject || '') : (project || ''), operation, JSON.stringify(payload));
       });
     }
   };

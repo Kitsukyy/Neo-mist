@@ -366,11 +366,13 @@ globalThis.MistV2={install(api){
   scrollObserver.observe(composerWrap);
  }
  const originalNavigate=api.navigate;
- api.navigate=function(page){if(api.route==='chat'&&page!=='chat'){rememberDraft();hideReplySelection()}originalNavigate(page);if(page==='memory')renderMemory();syncConversation()};
+ api.navigate=function(page){if(api.route==='chat'&&page!=='chat'){rememberDraft();hideReplySelection()}originalNavigate(page);if(page==='memory'){window.MistDesktop?.setActiveProject(api.selectedProjectId||chat()?.projectId||null);renderMemory()}syncConversation()};
  const originalDraft=api.startConversationDraft;
  api.startConversationDraft=function(projectId=null){rememberDraft();originalDraft(projectId);syncConversation()};
  const originalOpen=api.openProjectConversation;
- api.openProjectConversation=function(conv){rememberDraft();originalOpen(conv);syncConversation()};
+ api.openProjectConversation=function(conv){rememberDraft();originalOpen(conv);window.MistDesktop?.setActiveProject(conv?.projectId||null);syncConversation()};
+ const originalOpenProject=api.openProject;
+ api.openProject=function(projectId){originalOpenProject(projectId);window.MistDesktop?.setActiveProject(projectId||null)};
  function replyText(messages){
   const prompts=messages.filter(message=>message.role==='user'),latest=prompts.at(-1),last=latest?.text||'';
   const goal=latest?.goalStep;

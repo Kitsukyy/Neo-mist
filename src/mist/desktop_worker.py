@@ -76,8 +76,7 @@ def generate_session(payload, app):
             raise MistError(ErrorCode.AUTHORIZATION_DENIED)
         session_store.resume(app, conversation_id)
     model = payload.get("model", "auto")
-    if model != "auto":
-        app.set_model(model)
+    app.set_model(model)
     text = payload.get("text")
     if not isinstance(text, str) or not text.strip() or len(text) > app.settings.max_input_chars:
         raise MistError(ErrorCode.INVALID_INPUT)
@@ -111,6 +110,25 @@ def memory_operation(payload, config, state):
         app.close()
 
 
+def error_result(error):
+    code = getattr(error, "code", None)
+    messages = {
+        ErrorCode.TOOL_CONFLICT: ("revision_conflict", "Esta memória mudou desde a consulta. Recarregue a revisão atual antes de tentar novamente."),
+        ErrorCode.PROVIDER_UNAVAILABLE: ("provider_unavailable", "O provedor local está indisponível. Confira se o modelo continua ativo e tente novamente."),
+        ErrorCode.PROVIDER_TIMEOUT: ("provider_timeout", "O provedor local demorou demais para responder. Você pode tentar novamente."),
+        ErrorCode.PROVIDER_AUTH: ("provider_auth", "O provedor recusou a autenticação configurada."),
+        ErrorCode.RATE_LIMIT: ("provider_rate_limit", "O provedor limitou as solicitações. Aguarde e tente novamente."),
+        ErrorCode.UNKNOWN_MODEL: ("unknown_model", "O modelo selecionado não está disponível nesta configuração."),
+        ErrorCode.MEMORY_UNAVAILABLE: ("memory_unavailable", "O armazenamento local da Mist está indisponível."),
+        ErrorCode.AUTHORIZATION_DENIED: ("authorization_denied", "Esta conversa ou memória não pertence ao perfil e projeto selecionados."),
+        ErrorCode.PROJECT_NOT_FOUND: ("project_not_found", "O projeto selecionado não está disponível no motor local."),
+    }
+    result = messages.get(code)
+    if result:
+        return {"error": result[1], "code": result[0]}
+    return {"error": "O motor local não conseguiu concluir a operação.", "code": "engine_error"}
+
+
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config-dir", type=Path)
@@ -123,9 +141,7 @@ def main():
         else:
             result = generate(payload, args.config_dir, args.state)
     except MistError as exc:
-        conflict = getattr(exc, "code", None) == ErrorCode.TOOL_CONFLICT
-        result = {"error": "Esta memória mudou desde a consulta. Recarregue a revisão atual antes de tentar novamente."
-                  if conflict else str(exc), "code": "revision_conflict" if conflict else "motor_error"}
+        result = error_result(exc)
     except Exception:
         result = {"error": "O motor local não conseguiu concluir a resposta."}
     print(json.dumps(result, ensure_ascii=True))

@@ -111,6 +111,13 @@ class DesktopSessionTests(unittest.TestCase):
         self.assertFalse(store.resumed)
         self.assertTrue(app.closed)
 
+    def test_local_provider_failure_is_clear_and_has_no_fallback_route(self):
+        error = MistError(ErrorCode.PROVIDER_UNAVAILABLE)
+        result = desktop_worker.error_result(error)
+        self.assertEqual(result["code"], "provider_unavailable")
+        self.assertIn("provedor local está indisponível", result["error"])
+        self.assertNotIn("external", result)
+
 
 if __name__ == "__main__":
     unittest.main()
