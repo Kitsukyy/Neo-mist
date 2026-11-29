@@ -14,12 +14,37 @@ def open_app(config, state):
                               identity_dir=state / "identity")
 
 
+def select_project(app, value):
+    if value is None:
+        app.set_project(None)
+        return None
+    if isinstance(value, dict):
+        project = value.get("id")
+        name = value.get("name")
+        objective = value.get("description", "")
+    else:
+        project, name, objective = value, None, ""
+    if not isinstance(project, str):
+        raise ValueError("Projeto inválido.")
+    catalog = app.require_projects()
+    try:
+        catalog.get(project, active=True)
+    except MistError as exc:
+        if exc.code is not ErrorCode.PROJECT_NOT_FOUND or not name:
+            raise
+        catalog.create(project, name, objective, app._source())
+    app.use_project(project)
+    return project
+
+
 def generate(payload, config, state):
-    messages = payload["messages"]
-    if not isinstance(messages, list) or not messages or messages[-1]["role"] != "user":
-        raise ValueError("Envie uma mensagem para iniciar.")
     app = open_app(config, state)
     try:
+        if "conversation_id" in payload:
+            return generate_session(payload, app)
+        messages = payload["messages"]
+        if not isinstance(messages, list) or not messages or messages[-1]["role"] != "user":
+            raise ValueError("Envie uma mensagem para iniciar.")
         history = []
         for item in messages[:-1]:
             if item["role"] not in ("user", "assistant"):
@@ -35,6 +60,34 @@ def generate(payload, config, state):
         app.close()
 
 
+def generate_session(payload, app):
+    from uuid import UUID
+    from mist.sessions import SessionStore
+
+    conversation_id = str(UUID(str(payload["conversation_id"])))
+    project = select_project(app, payload.get("project"))
+    session_store = SessionStore(app.require_memory(), owner=app.relationship.owner)
+    metadata = session_store.metadata(conversation_id)
+    if metadata is None:
+        app.session_id = UUID(conversation_id)
+        session_store.save(app, str(payload.get("title") or "Nova conversa")[:100])
+    else:
+        if metadata["project"] != project:
+            raise MistError(ErrorCode.AUTHORIZATION_DENIED)
+        session_store.resume(app, conversation_id)
+    model = payload.get("model", "auto")
+    if model != "auto":
+        app.set_model(model)
+    text = payload.get("text")
+    if not isinstance(text, str) or not text.strip() or len(text) > app.settings.max_input_chars:
+        raise MistError(ErrorCode.INVALID_INPUT)
+    answer = app.handle(text, Sensitivity.LOCAL_ONLY)
+    session_store.save(app, str(payload.get("title") or text[:100])[:100])
+    return {"text": answer.text, "simulated": answer.simulated, "model": answer.model,
+            "conversation_id": conversation_id, "project": app.project,
+            "profile": str(app.relationship.owner)}
+
+
 def memory_operation(payload, config, state):
     """Read or correct one owner-authorized NEMOS record for the active project."""
     operation = payload.get("operation")
@@ -42,9 +95,7 @@ def memory_operation(payload, config, state):
     app = open_app(config, state)
     try:
         if project is not None:
-            if not isinstance(project, str) or len(project) > 128:
-                raise ValueError("Projeto inválido.")
-            app.use_project(project)
+            select_project(app, project)
         from mist import memory_controls
         if operation == "list":
             offset = payload.get("offset", 0)

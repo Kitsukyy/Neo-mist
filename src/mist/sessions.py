@@ -116,6 +116,16 @@ class SessionStore:
             "SELECT id,title,project,updated FROM conversations WHERE project IS ? AND (? IS NULL OR json_extract(data,'$.relationship_owner') IS NULL OR json_extract(data,'$.relationship_owner')=?) ORDER BY updated DESC,rowid DESC LIMIT 100",
             (project,self.owner,self.owner)).fetchall()]
 
+    def metadata(self, key):
+        """Return owner-authorized routing metadata for one persisted session."""
+        try:
+            key = str(UUID(str(key)))
+        except (ValueError, TypeError, AttributeError):
+            raise MistError(ErrorCode.INVALID_INPUT) from None
+        self._require_owner(key)
+        row = self.memory._db.execute('SELECT id,title,project FROM conversations WHERE id=?', (key,)).fetchone()
+        return dict(row) if row else None
+
     def resume(self, app, key):
         try:
             key = str(UUID(key))

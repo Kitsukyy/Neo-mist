@@ -21,6 +21,7 @@ class DesktopMemoryTests(unittest.TestCase):
     def test_list_uses_current_project_and_requested_page(self):
         app = App()
         with patch.object(desktop_worker, "open_app", return_value=app), \
+             patch.object(desktop_worker, "select_project", side_effect=lambda target, project: setattr(target, "project", project)), \
              patch("mist.memory_controls.status", return_value={"backend": "nemos"}), \
              patch("mist.memory_controls.listing", return_value={"items": [], "more": True}) as listing:
             result = desktop_worker.memory_operation(
@@ -35,6 +36,7 @@ class DesktopMemoryTests(unittest.TestCase):
         app = App()
         record_id = "04f2b661-ae4c-47ce-9538-0eed08a05b54"
         with patch.object(desktop_worker, "open_app", return_value=app), \
+             patch.object(desktop_worker, "select_project", side_effect=lambda target, project: setattr(target, "project", project)), \
              patch("mist.memory_controls.inspect", return_value={"summary": {"id": record_id}}) as inspect:
             result = desktop_worker.memory_operation(
                 {"operation": "inspect", "project": "project-b", "id": record_id}, None, None)
@@ -47,6 +49,7 @@ class DesktopMemoryTests(unittest.TestCase):
         app = App()
         record_id = "04f2b661-ae4c-47ce-9538-0eed08a05b54"
         with patch.object(desktop_worker, "open_app", return_value=app), \
+             patch.object(desktop_worker, "select_project", side_effect=lambda target, project: setattr(target, "project", project)), \
              patch("mist.memory_controls.mutate", return_value={"id": record_id}) as mutate:
             result = desktop_worker.memory_operation({
                 "operation": "correct", "project": "project-a", "id": record_id,

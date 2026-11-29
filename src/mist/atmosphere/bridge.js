@@ -10,7 +10,7 @@
     else request.resolve(result);
   }));
   window.MistDesktop = {
-    async generate(messages, model, signal) {
+    async generate(conversationId, project, title, text, model, signal) {
       const engine = (await ready).objects.engine;
       signal.throwIfAborted();
       const id = crypto.randomUUID();
@@ -25,7 +25,7 @@
           resolve(value) { signal.removeEventListener('abort', abort); resolve(value); },
           reject(error) { signal.removeEventListener('abort', abort); reject(error); }
         });
-        engine.submit(id, JSON.stringify({messages, model}));
+        engine.submit(id, JSON.stringify({conversation_id: conversationId, project, title, text, model}));
       });
     },
     async memory(project, operation, payload = {}) {
