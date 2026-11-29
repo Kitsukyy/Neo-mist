@@ -5,7 +5,8 @@ import threading
 import unittest
 from types import SimpleNamespace
 
-from mist.desktop_agent_worker import JsonLineChannel, _public_outcome, _validate_start
+from mist.desktop_agent_worker import (JsonLineChannel, _public_outcome,
+    _validate_inspection_binding, _validate_start)
 from mist.execution import Execution
 from mist.errors import MistError
 from mist.tools import workspace_registry
@@ -127,6 +128,22 @@ class DesktopAgentWorkerProtocolTests(unittest.TestCase):
         self.assertEqual(projected["tool"], "edit_file")
         self.assertEqual(projected["effect_state"], "unknown")
         self.assertIsNone(projected["receipt"])
+
+    def test_inspection_requires_the_original_profile_project_and_workspace(self):
+        binding = {"key": "agent-test", "revision": 1}
+        metadata = {"project": "agent-test", "relationship_owner": "profile-1",
+                    "project_binding": binding}
+        _validate_inspection_binding(metadata, owner="profile-1", project_id="agent-test",
+            project_binding=binding, workspace_sha256="a" * 64, expected_profile="profile-1",
+            expected_binding=binding, expected_workspace="a" * 64)
+        for overrides in ({"project_id": "other"}, {"expected_profile": "other"},
+                          {"expected_workspace": "b" * 64}):
+            values = {"owner": "profile-1", "project_id": "agent-test", "project_binding": binding,
+                      "workspace_sha256": "a" * 64, "expected_profile": "profile-1",
+                      "expected_binding": binding, "expected_workspace": "a" * 64}
+            values.update(overrides)
+            with self.assertRaises(ValueError):
+                _validate_inspection_binding(metadata, **values)
 
     def test_desktop_tool_catalog_is_the_registry_not_a_ui_claim(self):
         registry = workspace_registry()

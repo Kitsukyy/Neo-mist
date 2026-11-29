@@ -132,6 +132,17 @@ def _public_outcome(operation):
             "receipt": outcome}
 
 
+def _validate_inspection_binding(metadata, *, owner, project_id, project_binding, workspace_sha256,
+                                 expected_profile, expected_binding, expected_workspace):
+    if (str(owner) != expected_profile
+            or metadata.get("project") != project_id
+            or metadata.get("relationship_owner") != expected_profile
+            or metadata.get("project_binding") != expected_binding
+            or project_binding != expected_binding
+            or workspace_sha256 != expected_workspace):
+        raise ValueError("Run profile, project, or workspace binding mismatch")
+
+
 def _available_tools(console):
     return [{"name": item["name"], "version": item["version"],
              "capability": item["capability"], "effects": item["effects"]}
@@ -289,8 +300,18 @@ def inspect_run(payload, config, state, *, output_stream=None):
     """Read a durable run and its receipts; this mode never resumes or retries."""
     task_id = str(UUID(str(payload.get("task_id"))))
     conversation_id = str(UUID(str(payload.get("conversation_id"))))
+    session_id = str(UUID(str(payload.get("session_id"))))
+    if session_id != conversation_id:
+        raise ValueError("Session and conversation binding mismatch")
     run_id = str(UUID(str(payload.get("run_id"))))
     project_id = payload.get("project_id")
+    expected_profile = payload.get("profile_id")
+    expected_binding = payload.get("project_binding")
+    expected_workspace = payload.get("workspace_sha256")
+    if not isinstance(expected_profile, str) or not expected_profile:
+        raise ValueError("Profile binding required for inspection")
+    if not isinstance(expected_workspace, str) or len(expected_workspace) != 64:
+        raise ValueError("Workspace binding required for inspection")
     root = Path(payload.get("workspace_root", "")).expanduser().resolve(strict=True)
     app = open_app(config, Path(state))
     try:
@@ -308,12 +329,18 @@ def inspect_run(payload, config, state, *, output_stream=None):
         inspection = manager.inspect(run_id)
         record = store.get(run_id, conversation_id)
         from mist.authorization import workspace_binding_sha256
+        metadata = record.get("metadata", {})
+        actual_workspace = workspace_binding_sha256(tools.files)
+        _validate_inspection_binding(metadata, owner=app.relationship.owner, project_id=project_id,
+            project_binding=metadata.get("project_binding"), workspace_sha256=actual_workspace,
+            expected_profile=expected_profile, expected_binding=expected_binding,
+            expected_workspace=expected_workspace)
         event = {"type": "inspection", "task_id": task_id, "run_id": run_id,
                  "conversation_id": conversation_id, "session_id": conversation_id,
                  "project_id": project_id, "profile_id": str(app.relationship.owner),
-                 "project_binding": record.get("metadata", {}).get("project_binding"),
+                 "project_binding": metadata.get("project_binding"),
                  "workspace_root": tools.files.root,
-                 "workspace_sha256": workspace_binding_sha256(tools.files),
+                 "workspace_sha256": actual_workspace,
                  "status": inspection.status, "state": inspection.state.value,
                  "automatic_replay": False, "restores_permissions": False,
                  "operations": [_public_outcome(item) for item in store.operations(run_id)],

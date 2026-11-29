@@ -31,6 +31,10 @@ function harness() {
       return runs.get(payload.run_id)?.inspection || {
         run_id: payload.run_id,
         project_id: "project-A",
+        profile_id: "profile-local",
+        session_id: payload.session_id,
+        project_binding: projectBinding("project-A"),
+        workspace_sha256: workspaceHash,
         operations: [],
       };
     },
@@ -113,16 +117,23 @@ test("cancel targets the active run and waits for engine outcome", async () => {
 test("reopen inspection refuses unknown effects and does not retry", async () => {
   const { adapter, calls, runs } = harness();
   runs.set("run-t1", { inspection: {
-    run_id: "run-t1", project_id: "project-A", operations: [
+    run_id: "run-t1", project_id: "project-A", profile_id: "profile-local",
+    session_id: "session-t1", project_binding: projectBinding("project-A"),
+    workspace_sha256: workspaceHash, operations: [
       { state: "unknown", effect_state: "unknown" },
     ],
   } });
-  const recovered = await adapter.inspect("run-t1", "project-A");
+  const expected = { task_id: "t1", conversation_id: "conversation-t1", session_id: "session-t1",
+    profile_id: "profile-local", project_binding: projectBinding("project-A"),
+    workspace_root: "/tmp/agent-test", workspace_sha256: workspaceHash };
+  const recovered = await adapter.inspect("run-t1", "project-A", expected);
   assert.equal(recovered.resume_decision, "review_required");
   assert.equal(recovered.automatic_replay, false);
   assert.equal(calls.filter(([name]) => name === "inspect").length, 1);
   assert.equal(calls.some(([name]) => name === "start"), false);
-  await assert.rejects(() => adapter.inspect("run-t1", "project-B"), /binding changed/);
+  await assert.rejects(() => adapter.inspect("run-t1", "project-B", expected), /binding changed/);
+  assert.equal(calls.at(-1)[1].workspace_sha256, workspaceHash);
+  assert.equal(calls.at(-1)[1].conversation_id, "conversation-t1");
 });
 
 test("deduplicates repeated events and passes terminal receipts with the captured project", async () => {

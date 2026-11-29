@@ -108,7 +108,17 @@ class AgentTaskAdapter {
 
   /** Read durable engine state after close/reopen; never retries an operation. */
   async inspect(runId, expectedProjectId, expected = {}) {
-    const result = await this.transport.inspect({ run_id: runId });
+    const result = await this.transport.inspect({
+      run_id: runId,
+      task_id: expected.task_id,
+      conversation_id: expected.conversation_id,
+      session_id: expected.session_id,
+      project_id: expectedProjectId,
+      profile_id: expected.profile_id,
+      project_binding: expected.project_binding,
+      workspace_root: expected.workspace_root,
+      workspace_sha256: expected.workspace_sha256,
+    });
     if (!result || result.run_id !== runId) throw new Error("Engine receipt/run mismatch");
     if (result.project_id !== expectedProjectId) throw new Error("Project binding changed; resume refused");
     if (expected.profile_id && result.profile_id !== expected.profile_id) throw new Error("Profile binding changed; resume refused");
