@@ -37,6 +37,15 @@ class QtAgentTaskTransport {
   respond(payload) { return this._rpc("respond", payload); }
   cancel(payload) { return this._rpc("cancel", payload); }
 
+  chooseWorkspace() {
+    return new Promise((resolve, reject) => {
+      this.engine.chooseWorkspace((path) => {
+        if (typeof path !== "string") reject(new Error("Native folder picker returned an invalid path"));
+        else resolve(path || null);
+      });
+    });
+  }
+
   inspect(payload) {
     if (this.inspections.has(payload.task_id)) return Promise.reject(new Error("inspection already pending"));
     return new Promise((resolve, reject) => {

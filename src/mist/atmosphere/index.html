@@ -4312,6 +4312,81 @@ body[data-theme="light"] .mist-memory-graph,body[data-theme="light"] .mist-memor
  .mist-memory-view-switch button{padding-inline:8px}
 }
 </style>
+<style>.mist-agent-task-surface {
+  position: fixed;
+  z-index: 12;
+  right: max(12px, var(--mist-chat-gutter, 24px));
+  bottom: 108px;
+  width: min(610px, calc(100vw - 24px));
+  max-height: min(68vh, 680px);
+  overflow: auto;
+  pointer-events: auto;
+  filter: drop-shadow(0 14px 38px #0008);
+}
+.mist-agent-task-surface[hidden] { display: none; }
+.mist-agent-task-panel {
+  display: grid;
+  gap: 0.75rem;
+  padding: 1rem;
+  border: 1px solid var(--border-color, #3b3b43);
+  border-radius: 14px;
+  background: var(--surface-color, #18181d);
+  color: var(--text-color, #f1f1f3);
+  font: inherit;
+}
+
+@media (max-width: 700px) {
+  .mist-agent-task-surface { right: 8px; bottom: 100px; width: calc(100vw - 16px); max-height: 62vh; }
+}
+
+.mist-agent-task-panel h3,
+.mist-agent-task-panel p { margin: 0; }
+.mist-agent-task-panel h3 { font-size: 1rem; }
+.mist-agent-task-panel textarea {
+  min-height: 5.5rem;
+  resize: vertical;
+  padding: 0.75rem;
+  border: 1px solid var(--border-color, #3b3b43);
+  border-radius: 10px;
+  background: var(--input-color, #101014);
+  color: inherit;
+  font: inherit;
+}
+.mist-agent-task-panel button {
+  justify-self: start;
+  padding: 0.55rem 0.8rem;
+  border: 1px solid var(--border-color, #3b3b43);
+  border-radius: 9px;
+  background: var(--button-color, #25252c);
+  color: inherit;
+  font: inherit;
+  cursor: pointer;
+}
+.mist-agent-task-panel button[data-action="allow"] {
+  border-color: var(--accent-color, #7b8cff);
+}
+.mist-agent-task-panel button:disabled { opacity: 0.55; cursor: wait; }
+.mist-agent-task-panel [role="status"] { color: var(--muted-color, #b8b8c0); }
+.mist-agent-task-panel ol { display: grid; gap: 0.65rem; margin: 0; padding-left: 1.35rem; }
+.mist-agent-task-panel li {
+  display: grid;
+  gap: 0.5rem;
+  padding: 0.8rem;
+  border: 1px solid var(--border-color, #3b3b43);
+  border-radius: 10px;
+  overflow-wrap: anywhere;
+}
+.mist-agent-task-panel pre {
+  max-height: 16rem;
+  overflow: auto;
+  white-space: pre-wrap;
+  margin: 0;
+  padding: 0.65rem;
+  border-radius: 8px;
+  background: var(--input-color, #101014);
+  font-size: 0.82em;
+}
+</style>
 </head>
 <body data-version="2" data-theme="dark">
 <svg aria-hidden="true" style="position:absolute;width:0;height:0;overflow:hidden" xmlns="http://www.w3.org/2000/svg">
@@ -4819,6 +4894,7 @@ body[data-theme="light"] .mist-memory-graph,body[data-theme="light"] .mist-memor
 <script>/* Mist Atmosphere V2 — local experience layer. No network or AI provider. */
 globalThis.MistV2={install(api){
  'use strict';
+ globalThis.MistAtmosphereAPI=api;
  const C=MistCore,$=selector=>document.querySelector(selector),$$=selector=>Array.from(document.querySelectorAll(selector));
  const storage=C.storageAdapter(),sessionKey='mist-atmosphere-v2-session',themeKey='mist-atmosphere-v2-themes',companionKey='mist-atmosphere-v2-companion',notesKey='mist-atmosphere-v2-notes';
  const object=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:{};
@@ -6900,6 +6976,560 @@ globalThis.MistV2={install(api){
  renderMemory();api.renderChatList();api.renderMessages();
  document.documentElement.dataset.mistReady='v2';
 }};
+</script>
+<script>"use strict";
+
+/**
+ * Presentation-side adapter for the desktop agent contract.
+ *
+ * `transport` is deliberately injected: the Qt/WebChannel method names and
+ * engine lifetime are owned by the desktop host, not guessed here. It must
+ * implement start(payload, onEvent), respond(payload), cancel(payload), and
+ * inspect(payload); optional resume(payload) must invoke the engine's normal
+ * recovery path and fresh Policy Gate checks.
+ */
+class AgentTaskAdapter {
+  constructor(transport) {
+    for (const method of ["start", "respond", "cancel", "inspect"]) {
+      if (typeof transport?.[method] !== "function") {
+        throw new TypeError(`transport.${method} must be a function`);
+      }
+    }
+    this.transport = transport;
+    this.tasks = new Map();
+  }
+
+  async start(input, onEvent = () => {}) {
+    const task = validateStart(input);
+    if (this.tasks.has(task.task_id)) throw new Error("task_id already active");
+    const record = {
+      ...task,
+      run_id: null,
+      state: "starting",
+      pending: new Map(),
+      delivered: new Set(),
+    };
+    this.tasks.set(task.task_id, record);
+    try {
+      const created = await this.transport.start({
+        intent: "agent_task",
+        task_id: task.task_id,
+        conversation_id: task.conversation_id,
+        session_id: task.session_id,
+        project_id: task.project_id,
+        selected_model: task.selected_model,
+        task_text: task.task_text,
+        workspace_root: task.workspace_root,
+      }, (event) => this._receive(record, event, onEvent));
+      if (!created || typeof created !== "object") throw new Error("Engine did not acknowledge the task");
+      if (created.project_id !== record.project_id || created.session_id !== record.session_id) {
+        throw new Error("Engine returned a mismatched session or project binding");
+      }
+      if (created.run_id) {
+        if (record.run_id && record.run_id !== created.run_id) throw new Error("Engine returned a mismatched run_id");
+        record.run_id = created.run_id;
+      }
+      record.profile_id = created.profile_id ?? null;
+      record.project_binding = created.project_binding ?? null;
+      record.workspace_sha256 = created.workspace_sha256 ?? null;
+      record.state = created.state ?? "preparing";
+      return publicTask(record);
+    } catch (error) {
+      this.tasks.delete(task.task_id);
+      throw error;
+    }
+  }
+
+  async respond(taskId, actionId, decision) {
+    if (decision !== "allow" && decision !== "deny") throw new TypeError("decision must be allow or deny");
+    const task = this._task(taskId);
+    const pending = task.pending.get(actionId);
+    if (!pending || pending.status !== "pending") throw new Error("authorization is not pending");
+    pending.status = "responding";
+    try {
+      // This is only a human decision sent to the engine. It creates no local grant.
+      const result = await this.transport.respond({
+        task_id: task.task_id,
+        run_id: task.run_id,
+        action_id: actionId,
+        call_id: pending.call_id,
+        decision,
+        conversation_id: task.conversation_id,
+        session_id: task.session_id,
+        project_id: task.project_id,
+        profile_id: task.profile_id,
+        project_binding: task.project_binding,
+        workspace_sha256: task.workspace_sha256,
+        workspace_root: task.workspace_root,
+      });
+      pending.status = decision === "allow" ? "allowed" : "denied";
+      return result;
+    } catch (error) {
+      pending.status = "pending";
+      throw error;
+    }
+  }
+
+  async cancel(taskId) {
+    const task = this._task(taskId);
+    return this.transport.cancel({
+      task_id: task.task_id,
+      run_id: task.run_id,
+      conversation_id: task.conversation_id,
+      session_id: task.session_id,
+      project_id: task.project_id,
+      profile_id: task.profile_id,
+      project_binding: task.project_binding,
+      workspace_sha256: task.workspace_sha256,
+      workspace_root: task.workspace_root,
+    });
+  }
+
+  /** Read durable engine state after close/reopen; never retries an operation. */
+  async inspect(runId, expectedProjectId, expected = {}) {
+    const result = await this.transport.inspect({
+      run_id: runId,
+      task_id: expected.task_id,
+      conversation_id: expected.conversation_id,
+      session_id: expected.session_id,
+      project_id: expectedProjectId,
+      profile_id: expected.profile_id,
+      project_binding: expected.project_binding,
+      workspace_root: expected.workspace_root,
+      workspace_sha256: expected.workspace_sha256,
+    });
+    if (!result || result.run_id !== runId) throw new Error("Engine receipt/run mismatch");
+    if (result.project_id !== expectedProjectId) throw new Error("Project binding changed; resume refused");
+    if (expected.profile_id && result.profile_id !== expected.profile_id) throw new Error("Profile binding changed; resume refused");
+    if (expected.session_id && result.session_id !== expected.session_id) throw new Error("Session binding changed; resume refused");
+    if (expected.project_binding && stableJson(result.project_binding) !== stableJson(expected.project_binding)) {
+      throw new Error("Project revision changed; resume refused");
+    }
+    if (expected.workspace_sha256 && result.workspace_sha256 !== expected.workspace_sha256) {
+      throw new Error("Workspace binding changed; resume refused");
+    }
+    const unknown = (result.operations || []).some((operation) =>
+      operation.state === "unknown" || operation.effect_state === "unknown" ||
+      operation.state === "executing");
+    if (unknown) return { ...result, resume_decision: "review_required", automatic_replay: false };
+    return { ...result, resume_decision: "inspect_only", automatic_replay: false };
+  }
+
+  _receive(task, event, onEvent) {
+    if (!isObject(event) || typeof event.type !== "string") return false;
+    if (event.task_id !== task.task_id || event.conversation_id !== task.conversation_id ||
+        event.session_id !== task.session_id || event.project_id !== task.project_id) return false;
+    if (task.profile_id && event.profile_id !== task.profile_id) return false;
+    if (task.project_binding && stableJson(event.project_binding) !== stableJson(task.project_binding)) return false;
+    if (task.workspace_sha256 && event.workspace_sha256 !== task.workspace_sha256) return false;
+    if (task.workspace_root && event.workspace_root && event.workspace_root !== task.workspace_root) return false;
+    if (task.run_id && event.run_id !== task.run_id) return false;
+    if (!task.run_id && event.run_id) task.run_id = event.run_id;
+    if (!task.profile_id && event.profile_id) task.profile_id = event.profile_id;
+    if (!task.project_binding && event.project_binding) task.project_binding = event.project_binding;
+    if (!task.workspace_sha256 && event.workspace_sha256) task.workspace_sha256 = event.workspace_sha256;
+    if (event.type === "authorization_required") {
+      if (typeof event.action_id !== "string" || !event.action_id ||
+          typeof event.call_id !== "string" || !event.call_id ||
+          typeof event.tool !== "string" || typeof event.safe_summary !== "string") return false;
+      if (task.pending.has(event.action_id)) return false;
+      task.pending.set(event.action_id, { status: "pending", call_id: event.call_id });
+    } else if (!["started", "progress", "action_started", "action_result", "verification", "agent_message",
+      "notice", "completed", "needs_input", "failed", "cancelled"].includes(event.type)) {
+      return false;
+    }
+    const id = event.event_id || `${event.type}:${event.sequence ?? ""}:${event.action_id ?? ""}`;
+    if (task.delivered.has(id)) return false;
+    task.delivered.add(id);
+    task.state = event.state || task.state;
+    const viewEvent = { type: event.type };
+    for (const field of ["event_id", "sequence", "state", "reason", "summary", "action_id", "call_id", "tool",
+      "safe_summary", "capability", "effects", "execution_mode", "resource", "receipt", "error", "result",
+      "text", "report", "operations", "automatic_replay", "restores_permissions", "conversation_id",
+      "profile_id", "project_binding", "workspace_root", "workspace_sha256", "workspace", "model_id",
+      "model_provider", "simulated", "available_tools"]) {
+      if (Object.hasOwn(event, field)) viewEvent[field] = event[field];
+    }
+    Object.assign(viewEvent, {
+      task_id: task.task_id,
+      run_id: task.run_id,
+      session_id: task.session_id,
+      project_id: task.project_id,
+    });
+    onEvent(viewEvent);
+    return true;
+  }
+
+  _task(id) {
+    const task = this.tasks.get(id);
+    if (!task) throw new Error("unknown task_id");
+    return task;
+  }
+}
+
+function validateStart(input) {
+  if (!isObject(input)) throw new TypeError("task input required");
+  for (const field of ["task_id", "conversation_id", "session_id", "selected_model", "task_text", "workspace_root"]) {
+    if (typeof input[field] !== "string" || !input[field].trim()) throw new TypeError(`${field} required`);
+  }
+  if (input.project_id !== null && (typeof input.project_id !== "string" || !input.project_id.trim())) {
+    throw new TypeError("project_id must be a project key or null");
+  }
+  return Object.freeze({
+    task_id: input.task_id,
+    conversation_id: input.conversation_id,
+    session_id: input.session_id,
+    project_id: input.project_id,
+    selected_model: input.selected_model,
+    task_text: input.task_text,
+    workspace_root: input.workspace_root,
+  });
+}
+
+function publicTask(task) {
+  return {
+    task_id: task.task_id,
+    run_id: task.run_id,
+    conversation_id: task.conversation_id,
+    session_id: task.session_id,
+    project_id: task.project_id,
+    profile_id: task.profile_id,
+    project_binding: task.project_binding,
+    workspace_sha256: task.workspace_sha256,
+    workspace_root: task.workspace_root,
+    state: task.state,
+  };
+}
+
+function isObject(value) {
+  return value !== null && typeof value === "object" && !Array.isArray(value);
+}
+
+function stableJson(value) {
+  if (Array.isArray(value)) return `[${value.map(stableJson).join(",")}]`;
+  if (isObject(value)) return `{${Object.keys(value).sort().map((key) => `${JSON.stringify(key)}:${stableJson(value[key])}`).join(",")}}`;
+  return JSON.stringify(value);
+}
+
+module.exports = { AgentTaskAdapter };
+</script>
+<script>"use strict";
+
+/**
+ * QWebChannel transport for AgentTaskAdapter. The host registers the isolated
+ * AgentTaskEngine as `channel.objects.agent`; chat remains on `objects.engine`.
+ */
+class QtAgentTaskTransport {
+  constructor(agentEngine, { timeoutMs = 30000 } = {}) {
+    if (!agentEngine || typeof agentEngine.start !== "function" ||
+        typeof agentEngine.respond !== "function" || typeof agentEngine.cancel !== "function" ||
+        typeof agentEngine.inspect !== "function" || !agentEngine.agentEvent?.connect) {
+      throw new TypeError("agent QWebChannel object is incomplete");
+    }
+    this.engine = agentEngine;
+    this.timeoutMs = timeoutMs;
+    this.tasks = new Map();
+    this.inspections = new Map();
+    this.eventHandler = (raw) => this._receive(raw);
+    this.engine.agentEvent.connect(this.eventHandler);
+  }
+
+  start(payload, onEvent) {
+    if (this.tasks.has(payload.task_id)) return Promise.reject(new Error("task_id already attached"));
+    this.tasks.set(payload.task_id, { onEvent, timer: null });
+    return this._rpc("start", payload).then((ack) => {
+      if (!ack.accepted || ack.task_id !== payload.task_id ||
+          ack.session_id !== payload.session_id || ack.project_id !== payload.project_id) {
+        throw new Error(ack.error || "Agent engine start was rejected");
+      }
+      return ack;
+    }).catch((error) => {
+      this.tasks.delete(payload.task_id);
+      throw error;
+    });
+  }
+
+  respond(payload) { return this._rpc("respond", payload); }
+  cancel(payload) { return this._rpc("cancel", payload); }
+
+  chooseWorkspace() {
+    return new Promise((resolve, reject) => {
+      this.engine.chooseWorkspace((path) => {
+        if (typeof path !== "string") reject(new Error("Native folder picker returned an invalid path"));
+        else resolve(path || null);
+      });
+    });
+  }
+
+  inspect(payload) {
+    if (this.inspections.has(payload.task_id)) return Promise.reject(new Error("inspection already pending"));
+    return new Promise((resolve, reject) => {
+      const timer = setTimeout(() => {
+        this.inspections.delete(payload.task_id);
+        reject(new Error("Receipt inspection timed out; no operation was retried"));
+      }, this.timeoutMs);
+      this.inspections.set(payload.task_id, { resolve, reject, timer, run_id: payload.run_id });
+      this._rpc("inspect", payload).then((ack) => {
+        if (!ack.accepted || ack.task_id !== payload.task_id || ack.run_id !== payload.run_id) {
+          throw new Error(ack.error || "Agent receipt inspection was rejected");
+        }
+      }).catch((error) => this._rejectInspection(payload.task_id, error));
+    });
+  }
+
+  detach(taskId) { this.tasks.delete(taskId); }
+
+  close() {
+    for (const [taskId] of this.tasks) {
+      this.tasks.delete(taskId);
+    }
+    for (const [taskId] of this.inspections) {
+      this._rejectInspection(taskId, new Error("Receipt inspection detached"));
+    }
+    this.engine.agentEvent.disconnect(this.eventHandler);
+  }
+
+  _rpc(method, payload) {
+    return new Promise((resolve, reject) => {
+      this.engine[method](JSON.stringify(payload), (raw) => {
+        try {
+          const result = typeof raw === "string" ? JSON.parse(raw) : raw;
+          if (!result || typeof result !== "object") throw new Error("Invalid Qt response");
+          if (result.error) throw new Error(result.error);
+          resolve(result);
+        } catch (error) { reject(error); }
+      });
+    });
+  }
+
+  _receive(raw) {
+    let event;
+    try { event = typeof raw === "string" ? JSON.parse(raw) : raw; }
+    catch { return; }
+    if (!event || typeof event !== "object" || typeof event.type !== "string") return;
+    if (event.type === "inspection") {
+      const pending = this.inspections.get(event.task_id);
+      if (!pending || event.run_id !== pending.run_id) return;
+      clearTimeout(pending.timer);
+      this.inspections.delete(event.task_id);
+      pending.resolve(event);
+      return;
+    }
+    if (event.type === "failed" && this.inspections.has(event.task_id)) {
+      this._rejectInspection(event.task_id,
+        new Error(event.error?.message || event.error?.code || "Receipt inspection failed"));
+      return;
+    }
+    const task = this.tasks.get(event.task_id);
+    if (task) task.onEvent(event);
+  }
+
+  _rejectInspection(taskId, error) {
+    const pending = this.inspections.get(taskId);
+    if (!pending) return;
+    clearTimeout(pending.timer);
+    this.inspections.delete(taskId);
+    pending.reject(error);
+  }
+}
+
+if (typeof module !== "undefined" && module.exports) module.exports = { QtAgentTaskTransport };
+</script>
+<script>"use strict";
+
+/** Minimal isolated desktop component for explicit agent-task execution. */
+function mountAgentTaskPanel({ document, container, adapter, getContext, chooseWorkspace,
+  storage = globalThis.localStorage, autoRecover = true }) {
+  if (!document?.createElement || !container?.appendChild || !adapter ||
+      typeof getContext !== "function" || typeof chooseWorkspace !== "function") {
+    throw new TypeError("document, container, adapter and host context callbacks are required");
+  }
+  const root = document.createElement("section");
+  root.className = "mist-agent-task-panel";
+  root.setAttribute("aria-label", "Tarefa do agente");
+  const heading = node(document, "h3", "Tarefa do agente");
+  const contextLabel = node(document, "p", "Projeto e pasta serão obtidos do host desktop.");
+  const prompt = document.createElement("textarea");
+  prompt.setAttribute("aria-label", "Solicitação da tarefa do agente");
+  prompt.placeholder = "Descreva uma tarefa curta para o agente";
+  const start = button(document, "Iniciar tarefa", "start");
+  const cancel = button(document, "Cancelar tarefa", "cancel");
+  cancel.disabled = true;
+  const status = node(document, "p", "Aguardando uma tarefa.");
+  status.setAttribute("role", "status");
+  const actions = document.createElement("ol");
+  actions.setAttribute("aria-label", "Ações e recibos");
+  root.append(heading, contextLabel, prompt, start, cancel, status, actions);
+  container.appendChild(root);
+
+  let active = null;
+  let pinnedContext = null;
+
+  function persistBinding() {
+    if (!storage || !active?.run_id || !pinnedContext?.profile_id || !pinnedContext?.project_binding ||
+        !pinnedContext?.workspace_sha256) return;
+    const binding = { ...pinnedContext, ...active };
+    try { storage.setItem("mist.agent.run.v1", JSON.stringify(binding)); } catch { /* storage is optional */ }
+  }
+
+  start.addEventListener("click", async () => {
+    if (active) return;
+    const text = prompt.value.trim();
+    if (!text) { status.textContent = "Descreva a tarefa antes de iniciar."; return; }
+    start.disabled = true;
+    status.textContent = "Preparando tarefa…";
+    try {
+      const context = await getContext();
+      const workspace = context?.workspace_root || await chooseWorkspace();
+      if (!context || !context.project_id || !context.conversation_id || !context.session_id ||
+          !context.selected_model || !workspace) {
+        throw new Error("Abra uma conversa de projeto e escolha a pasta de trabalho pelo seletor do desktop.");
+      }
+      pinnedContext = { ...context, workspace_root: workspace };
+      const taskId = crypto.randomUUID();
+      active = { task_id: taskId, run_id: null, project_id: pinnedContext.project_id };
+      cancel.disabled = false;
+      prompt.disabled = true;
+      contextLabel.textContent = `Projeto desta execução: ${pinnedContext.project_name || pinnedContext.project_id}`;
+      const task = await adapter.start({
+        intent: "agent_task", task_id: taskId,
+        conversation_id: pinnedContext.conversation_id, session_id: pinnedContext.session_id,
+        project_id: pinnedContext.project_id, selected_model: pinnedContext.selected_model,
+        task_text: text, workspace_root: workspace,
+      }, (event) => onEvent(event));
+      if (active) {
+        active.run_id = task.run_id || active.run_id;
+        persistBinding();
+        status.textContent = `Execução ${active.run_id || "iniciada"} · projeto ${active.project_id}`;
+      }
+    } catch (error) {
+      active = null;
+      pinnedContext = null;
+      start.disabled = false;
+      cancel.disabled = true;
+      status.textContent = error.message || "Não foi possível iniciar a tarefa.";
+    }
+  });
+
+  cancel.addEventListener("click", async () => {
+    if (!active) return;
+    try {
+      await adapter.cancel(active.task_id);
+      status.textContent = `Cancelamento solicitado · projeto ${active.project_id}`;
+    } catch (error) { status.textContent = error.message || "Não foi possível solicitar cancelamento."; }
+  });
+
+  function onEvent(event) {
+    if (!active || event.task_id !== active.task_id || event.project_id !== active.project_id) return;
+    if (event.run_id) active.run_id = event.run_id;
+    for (const field of ["profile_id", "project_binding", "workspace_root", "workspace_sha256"]) {
+      if (event[field] !== undefined) pinnedContext[field] = event[field];
+    }
+    persistBinding();
+    if (event.type === "authorization_required") {
+      status.textContent = `Autorização necessária · ${event.tool} · projeto ${active.project_id}`;
+      const item = document.createElement("li");
+      item.append(node(document, "strong", `${event.tool} · ${event.capability}/${event.effects}`));
+      item.append(node(document, "p", `Recurso: ${event.resource || "conforme prévia do motor"}`));
+      item.append(node(document, "p", event.safe_summary));
+      item.append(node(document, "p", `Projeto associado: ${active.project_id}`));
+      const allow = button(document, "Permitir esta ação", "allow");
+      const deny = button(document, "Negar esta ação", "deny");
+      allow.addEventListener("click", () => decide(event, "allow", allow, deny));
+      deny.addEventListener("click", () => decide(event, "deny", allow, deny));
+      item.append(allow, deny);
+      actions.appendChild(item);
+      return;
+    }
+    if (event.type === "action_started") {
+      add(`${event.tool} começou · ${active.project_id}`);
+    } else if (event.type === "action_result") {
+      add(`Resultado de ${event.receipt?.name || "ação"}: ${event.receipt?.status || "registrado"}`,
+          event.receipt);
+    } else if (event.type === "progress") {
+      status.textContent = `${event.state || event.kind || "Agente em execução"} · projeto ${active.project_id}`;
+    } else if (["completed", "failed", "cancelled", "needs_input"].includes(event.type)) {
+      add(`${event.type} · projeto ${active.project_id}`, event.report || event.error || event.operations);
+      status.textContent = `${event.type} · projeto ${active.project_id}`;
+      active = null;
+      pinnedContext = null;
+      start.disabled = false;
+      cancel.disabled = true;
+      prompt.disabled = false;
+    } else if (event.type === "agent_message") {
+      add(event.text || "Resposta do agente");
+    }
+  }
+
+  async function decide(event, decision, allow, deny) {
+    allow.disabled = deny.disabled = true;
+    status.textContent = `${decision === "allow" ? "Ação autorizada" : "Ação negada"} · ${active.project_id}`;
+    try { await adapter.respond(active.task_id, event.action_id, decision); }
+    catch (error) {
+      allow.disabled = deny.disabled = false;
+      status.textContent = error.message || "A decisão não chegou ao motor; verifique a execução.";
+    }
+  }
+
+  function add(text, detail) {
+    const item = document.createElement("li");
+    item.append(node(document, "span", text));
+    if (detail !== undefined) item.append(node(document, "pre", JSON.stringify(detail, null, 2)));
+    actions.appendChild(item);
+  }
+
+  const controller = {
+    element: root,
+    getActiveTask: () => active ? { ...active, project_id: pinnedContext?.project_id || active.project_id } : null,
+    handleEvent: onEvent,
+    async recover(runId, binding) {
+      status.textContent = `Consultando recibo ${runId} no projeto ${binding.project_id}…`;
+      const result = await adapter.inspect(runId, binding.project_id, binding);
+      status.textContent = result.resume_decision === "review_required"
+        ? `Efeito sem confirmação: revise o recurso antes de qualquer nova tentativa · ${binding.project_id}`
+        : `Estado consultado: ${result.state || result.status} · ${binding.project_id}`;
+      add(`Inspeção do run ${runId}: ${result.state || result.status}`, {
+        automatic_replay: result.automatic_replay,
+        resume_decision: result.resume_decision,
+        operations: result.operations,
+      });
+      return result;
+    },
+    async recoverLast() {
+      if (!storage) return null;
+      let binding;
+      try { binding = JSON.parse(storage.getItem("mist.agent.run.v1") || "null"); }
+      catch { binding = null; }
+      if (!binding?.run_id || !binding?.project_id || !binding?.session_id || !binding?.profile_id ||
+          !binding?.project_binding || !binding?.workspace_root || !binding?.workspace_sha256) return null;
+      return controller.recover(binding.run_id, binding);
+    },
+    async destroy() {
+      const cancellation = active ? adapter.cancel(active.task_id) : Promise.resolve();
+      root.remove();
+      return cancellation;
+    },
+  };
+  if (autoRecover && storage) setTimeout(() => controller.recoverLast().catch((error) => {
+    status.textContent = error.message || "Não foi possível consultar a execução anterior.";
+  }), 0);
+  return controller;
+}
+
+function node(document, tag, text) {
+  const element = document.createElement(tag);
+  element.textContent = text;
+  return element;
+}
+
+function button(document, text, action) {
+  const element = node(document, "button", text);
+  element.type = "button";
+  element.dataset.action = action;
+  return element;
+}
+
+if (typeof module !== "undefined" && module.exports) module.exports = { mountAgentTaskPanel };
 </script>
 <script>
 (()=>{'use strict';

@@ -10,13 +10,14 @@ from pathlib import Path
 from uuid import UUID
 
 from PyQt6.QtCore import QObject, QProcess, QProcessEnvironment, pyqtSignal, pyqtSlot
+from PyQt6.QtWidgets import QFileDialog
 
 
 class AgentTaskEngine(QObject):
     agentEvent = pyqtSignal(str)
 
     def __init__(self, state, config=None, parent=None, *, python=sys.executable,
-                 module="mist.desktop_agent_worker", max_workers=3, env=None):
+                 module="mist.desktop_agent_worker", max_workers=3, env=None, choose_workspace=None):
         super().__init__(parent)
         self.state = Path(state)
         self.config = Path(config) if config else None
@@ -24,6 +25,8 @@ class AgentTaskEngine(QObject):
         self.module = module
         self.max_workers = max_workers
         self.env = dict(env) if env is not None else None
+        self._choose_workspace = choose_workspace or (lambda: QFileDialog.getExistingDirectory(
+            None, "Escolher pasta de trabalho para a tarefa", str(Path.home())))
         self.jobs = {}
         self.bindings = {}
         self.request_bindings = {}
@@ -92,6 +95,18 @@ class AgentTaskEngine(QObject):
                 "project_id": payload["project_id"], "state": "starting"})
         except Exception as exc:
             return json.dumps({"error": str(exc)[:500]})
+
+    @pyqtSlot(result=str)
+    def chooseWorkspace(self):
+        """Return a canonical folder selected in the native desktop dialog."""
+        try:
+            selected = self._choose_workspace()
+            if not selected:
+                return ""
+            workspace = Path(selected).expanduser().resolve(strict=True)
+            return str(workspace) if workspace.is_dir() else ""
+        except (OSError, RuntimeError, TypeError):
+            return ""
 
     def _send_start(self, task_id, payload):
         process = self.jobs.get(task_id)

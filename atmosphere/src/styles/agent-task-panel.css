@@ -1,3 +1,15 @@
+.mist-agent-task-surface {
+  position: fixed;
+  z-index: 12;
+  right: max(12px, var(--mist-chat-gutter, 24px));
+  bottom: 108px;
+  width: min(610px, calc(100vw - 24px));
+  max-height: min(68vh, 680px);
+  overflow: auto;
+  pointer-events: auto;
+  filter: drop-shadow(0 14px 38px #0008);
+}
+.mist-agent-task-surface[hidden] { display: none; }
 .mist-agent-task-panel {
   display: grid;
   gap: 0.75rem;
@@ -7,6 +19,10 @@
   background: var(--surface-color, #18181d);
   color: var(--text-color, #f1f1f3);
   font: inherit;
+}
+
+@media (max-width: 700px) {
+  .mist-agent-task-surface { right: 8px; bottom: 100px; width: calc(100vw - 16px); max-height: 62vh; }
 }
 
 .mist-agent-task-panel h3,

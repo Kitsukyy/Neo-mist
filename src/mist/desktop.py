@@ -13,6 +13,7 @@ from PyQt6.QtWidgets import QApplication, QFileDialog, QMessageBox
 
 from mist import __version__
 from mist.config import load_config
+from mist.desktop_agent_qt import AgentTaskEngine
 
 ASSETS = Path(__file__).with_name("atmosphere")
 
@@ -115,6 +116,7 @@ def main(argv=None):
         return 2
     state = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))
     engine = Engine(args.config_dir, state)
+    agent_engine = AgentTaskEngine(state, args.config_dir)
     profile = QWebEngineProfile("Atmosphere", app)
     view = QWebEngineView()
     page = Page(profile, view)
@@ -123,6 +125,7 @@ def main(argv=None):
     page.settings().setAttribute(QWebEngineSettings.WebAttribute.LocalContentCanAccessRemoteUrls, False)
     channel = QWebChannel(page)
     channel.registerObject("engine", engine)
+    channel.registerObject("agent", agent_engine)
     page.setWebChannel(channel)
     library = QFile(":/qtwebchannel/qwebchannel.js")
     if not library.open(QIODevice.OpenModeFlag.ReadOnly):
@@ -147,6 +150,7 @@ def main(argv=None):
 
     profile.downloadRequested.connect(download)
     app.aboutToQuit.connect(engine.close)
+    app.aboutToQuit.connect(agent_engine.close)
     view.setWindowTitle("Mist " + __version__)
     view.resize(1180, 800)
     view.load(QUrl.fromLocalFile(str(ASSETS / "index.html")))

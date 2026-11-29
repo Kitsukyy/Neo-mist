@@ -1,6 +1,7 @@
 /* Mist Atmosphere V2 — local experience layer. No network or AI provider. */
 globalThis.MistV2={install(api){
  'use strict';
+ globalThis.MistAtmosphereAPI=api;
  const C=MistCore,$=selector=>document.querySelector(selector),$$=selector=>Array.from(document.querySelectorAll(selector));
  const storage=C.storageAdapter(),sessionKey='mist-atmosphere-v2-session',themeKey='mist-atmosphere-v2-themes',companionKey='mist-atmosphere-v2-companion',notesKey='mist-atmosphere-v2-notes';
  const object=value=>value&&typeof value==='object'&&!Array.isArray(value)?value:{};

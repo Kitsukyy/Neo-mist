@@ -93,4 +93,70 @@
       });
     }
   };
+
+  const agentReady = new Promise((resolve, reject) => {
+    const initialize = async () => {
+      try {
+        const channel = await ready;
+        const transport = new QtAgentTaskTransport(channel.objects.agent);
+        resolve({transport, adapter: new AgentTaskAdapter(transport)});
+      } catch (error) { reject(error); }
+    };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', initialize, {once:true});
+    else initialize();
+  });
+
+  window.MistDesktopAgent = {
+    async start(payload, onEvent) { return (await agentReady).adapter.start(payload, onEvent); },
+    async respond(taskId, actionId, decision) { return (await agentReady).adapter.respond(taskId, actionId, decision); },
+    async cancel(taskId) { return (await agentReady).adapter.cancel(taskId); },
+    async inspect(runId, projectId, binding) { return (await agentReady).adapter.inspect(runId, projectId, binding); },
+    async chooseWorkspace() { return (await agentReady).transport.chooseWorkspace(); },
+    get adapterReady() { return agentReady.then(({adapter}) => adapter); },
+  };
+
+  agentReady.then(({transport, adapter}) => {
+    const api = window.MistAtmosphereAPI;
+    const tray = document.querySelector('.mist-tray-center');
+    const wrap = document.querySelector('.view[data-view="chat"] .composer-wrap');
+    if (!api || !tray || !wrap) return;
+    const toggle = document.createElement('button');
+    toggle.type = 'button';
+    toggle.className = 'mist-tray-tool';
+    toggle.id = 'agentTaskToggle';
+    toggle.setAttribute('aria-label', 'Tarefa do agente');
+    toggle.setAttribute('aria-expanded', 'false');
+    toggle.textContent = 'Agente';
+    tray.appendChild(toggle);
+    const surface = document.createElement('div');
+    surface.className = 'mist-agent-task-surface';
+    surface.hidden = true;
+    wrap.appendChild(surface);
+    const context = async () => {
+      const conversation = api.chats.find((item) => item.id === api.selected);
+      if (!conversation) throw new Error('Abra uma conversa vinculada a um projeto para iniciar a tarefa.');
+      const project = api.projects.find((item) => item.id === conversation.projectId);
+      if (!project) throw new Error('Vincule esta conversa ao projeto de teste antes de iniciar a tarefa.');
+      if (!conversation.engineConversationId) {
+        conversation.engineConversationId = crypto.randomUUID();
+        api.persist();
+      }
+      const projectId = await window.MistDesktop.activateProject({id:project.id,name:project.name,
+        description:project.description || ''});
+      const model = window.MistModels?.getSelected();
+      if (!projectId || !model?.id) throw new Error('Não foi possível confirmar o projeto e o modelo no motor.');
+      return {conversation_id:conversation.engineConversationId, session_id:conversation.engineConversationId,
+        project_id:projectId, project_name:project.name, selected_model:model.id};
+    };
+    const panel = mountAgentTaskPanel({document, container:surface, adapter,
+      getContext:context, chooseWorkspace:() => transport.chooseWorkspace()});
+    toggle.addEventListener('click', () => {
+      surface.hidden = !surface.hidden;
+      toggle.setAttribute('aria-expanded', String(!surface.hidden));
+      if (!surface.hidden) panel.element.querySelector('textarea')?.focus();
+    });
+    window.MistDesktopAgent.panel = panel;
+  }).catch((error) => {
+    window.dispatchEvent(new CustomEvent('mist:agent-task-unavailable', {detail:{message:error.message}}));
+  });
 })();

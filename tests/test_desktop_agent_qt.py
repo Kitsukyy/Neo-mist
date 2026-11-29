@@ -48,7 +48,7 @@ class DesktopAgentQtTests(unittest.TestCase):
         self.env = os.environ.copy()
         self.env["PYTHONPATH"] = str(self.root)
         self.engine = AgentTaskEngine(self.root / "state", python=os.sys.executable,
-            module="fake_agent_worker", env=self.env)
+            module="fake_agent_worker", env=self.env, choose_workspace=lambda: str(self.root))
         self.events = []
         self.engine.agentEvent.connect(self.events.append)
         self.payload = {"intent":"agent_task","task_id":str(uuid4()),
@@ -130,6 +130,13 @@ class DesktopAgentQtTests(unittest.TestCase):
         result=self.engine.respond(json.dumps({"task_id":payload["task_id"],**context,
             "action_id":"call-test","decision":"allow"}))
         self.assertIn("divergente",json.loads(result)["error"])
+
+    def test_native_workspace_selection_returns_only_a_real_directory(self):
+        self.assertEqual(self.engine.chooseWorkspace(), str(self.root))
+        self.engine._choose_workspace = lambda: ""
+        self.assertEqual(self.engine.chooseWorkspace(), "")
+        self.engine._choose_workspace = lambda: str(self.root / "missing")
+        self.assertEqual(self.engine.chooseWorkspace(), "")
 
 
 if __name__ == "__main__":

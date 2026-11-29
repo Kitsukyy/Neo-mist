@@ -31,8 +31,8 @@ def inline_assets(text):
 
 def assemble():
     html = (PROJECT / 'src/index.html').read_text()
-    if len(CSS_TAG.findall(html)) != 2 or len(JS_TAG.findall(html)) != 3:
-        raise ValueError('A V2 deve carregar dois estilos e três scripts, na ordem das fontes.')
+    if len(CSS_TAG.findall(html)) != 3 or len(JS_TAG.findall(html)) != 6:
+        raise ValueError('A V2 deve carregar três estilos e seis scripts, na ordem das fontes.')
     def include(match, kind):
         path = (PROJECT / 'src' / match.group(1)).resolve()
         if not path.is_relative_to((PROJECT / 'src').resolve()):
