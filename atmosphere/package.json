@@ -4,7 +4,7 @@
   "private": true,
   "description": "Mist Atmosphere V2 — interface local e distribuição independente",
   "scripts": {
-    "test": "node --test tests/core-v2.test.cjs && node tests/dom-v2.cjs && node tests/nemos-memory-dom.cjs",
+    "test": "node --test tests/core-v2.test.cjs tests/desktop-bridge.test.cjs && node tests/dom-v2.cjs && node tests/nemos-memory-dom.cjs",
     "build": "python3 scripts/build.py",
     "check": "python3 scripts/build.py --check"
   },
