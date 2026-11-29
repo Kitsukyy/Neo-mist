@@ -284,6 +284,19 @@ def run_task(payload, config, state, *, input_stream=None, output_stream=None):
                      operations=[_public_outcome(row) for row in operations])
         return 0 if final_state == "completed" else 1
     except BaseException as exc:
+        report = getattr(console, "last_agent_run", None) if console is not None else None
+        if (getattr(getattr(exc, "code", None), "value", None) == "CANCELLED"
+                and report is not None and getattr(report.state, "value", None) == "cancelled"):
+            run_id = str(report.run_id)
+            store = getattr(app, "_run_store", None)
+            record = store.get(run_id, conversation_id) if store is not None else None
+            operations = store.operations(run_id) if store is not None and record is not None else []
+            channel.emit("cancelled", run_id=run_id, conversation_id=conversation_id,
+                         session_id=conversation_id, project_id=project_id,
+                         profile_id=str(app.relationship.owner),
+                         report=record.get("report") if record else report.model_dump(mode="json"),
+                         operations=[_public_outcome(row) for row in operations])
+            return 1
         error = {"code": getattr(getattr(exc, "code", None), "value", "agent_worker_error"),
                  "message": str(exc)[:1000] or "A tarefa do agente falhou."}
         channel.emit("failed", conversation_id=conversation_id, session_id=conversation_id,
@@ -314,6 +327,8 @@ def inspect_run(payload, config, state, *, output_stream=None):
         raise ValueError("Workspace binding required for inspection")
     root = Path(payload.get("workspace_root", "")).expanduser().resolve(strict=True)
     app = open_app(config, Path(state))
+    owns_store = False
+    store = None
     try:
         app.session_id = UUID(conversation_id)
         select_project(app, project_id)
@@ -323,7 +338,10 @@ def inspect_run(payload, config, state, *, output_stream=None):
         from mist.tools import AutonomyManager, ToolSystem
         tools = ToolSystem(root, AutonomyManager(None, level=0), audit=app.gateway.audit)
         from mist.run_store import RunStore
-        store = getattr(app, "_run_store", None) or RunStore(app.memory)
+        store = getattr(app, "_run_store", None)
+        if store is None:
+            store = RunStore(app.memory)
+            owns_store = True
         from mist.run_manager import RunManager
         manager = RunManager(app, store, tools.files)
         inspection = manager.inspect(run_id)
@@ -352,6 +370,8 @@ def inspect_run(payload, config, state, *, output_stream=None):
     finally:
         if "tools" in locals():
             tools.close()
+        if owns_store and store is not None:
+            store.close()
         app.close()
 
 
