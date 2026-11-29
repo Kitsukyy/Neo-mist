@@ -104,11 +104,11 @@ def listing(app,*,limit=100,offset=0,query=None):
     with store.api.storage._transaction() as db:
         scopes=_scopes(app);encoded=[store.api.storage._scope(s) for s in scopes]
         if expression is None:
-            rows=db.execute("SELECT id FROM records WHERE scope IN ("+','.join('?' for _ in encoded)+") AND COALESCE(json_extract(payload,'$.application.contract'),'')!=? ORDER BY json_extract(payload,'$.temporal.updated_at') DESC,id LIMIT ? OFFSET ?",(*encoded,CONTRACT,limit+1,offset)).fetchall()
+            rows=db.execute("SELECT id FROM records WHERE scope IN ("+','.join('?' for _ in encoded)+") ORDER BY json_extract(payload,'$.temporal.updated_at') DESC,id LIMIT ? OFFSET ?",(*encoded,limit+1,offset)).fetchall()
         elif not expression:
             rows=[]
         else:
-            rows=db.execute("SELECT r.id FROM search JOIN records r ON r.id=search.id WHERE search MATCH ? AND r.scope IN ("+','.join('?' for _ in encoded)+") AND COALESCE(json_extract(r.payload,'$.application.contract'),'')!=? ORDER BY json_extract(r.payload,'$.temporal.updated_at') DESC,r.id LIMIT ? OFFSET ?",(expression,*encoded,CONTRACT,limit+1,offset)).fetchall()
+            rows=db.execute("SELECT r.id FROM search JOIN records r ON r.id=search.id WHERE search MATCH ? AND r.scope IN ("+','.join('?' for _ in encoded)+") ORDER BY json_extract(r.payload,'$.temporal.updated_at') DESC,r.id LIMIT ? OFFSET ?",(expression,*encoded,limit+1,offset)).fetchall()
         items=[]
         for row in rows[:limit]:
             _,record,_=_read(app,row['id']);items.append(_summary(store,record))

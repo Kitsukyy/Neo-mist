@@ -1,7 +1,9 @@
 (() => {
   const ready = new Promise(resolve => new QWebChannel(qt.webChannelTransport, resolve));
   const requests = new Map();
+  const projectActivations = new Map();
   let activeProject = null;
+  let activationSerial = 0;
   const projectKey = project => typeof project === 'string' ? project : project?.id || null;
   ready.then(channel => channel.objects.engine.completed.connect((id, raw) => {
     const request = requests.get(id);
@@ -22,19 +24,32 @@
     return activeProject;
   };
   async function activateProject(project) {
+    const serial = ++activationSerial;
     const key = projectKey(project);
     if (key) {
-      const details = typeof project === 'object' && project ? project : {id: key, name: key};
-      try {
-        await window.MistDesktop.projects('get', {key});
-      } catch {
-        await window.MistDesktop.projects('create', {
-          key, name: details.name || key, objective: details.description || ''
-        });
+      let opening = projectActivations.get(key);
+      if (!opening) {
+        const details = typeof project === 'object' && project ? project : {id: key, name: key};
+        opening = (async () => {
+          try {
+            await window.MistDesktop.projects('get', {key});
+          } catch (error) {
+            if (error.code !== 'project_not_found') throw error;
+            await window.MistDesktop.projects('create', {
+              key, name: details.name || key, objective: details.description || ''
+            });
+          }
+          await window.MistDesktop.projects('open', {key});
+        })();
+        projectActivations.set(key, opening);
+        opening.finally(() => {
+          if (projectActivations.get(key) === opening) projectActivations.delete(key);
+        }).catch(() => {});
       }
-      await window.MistDesktop.projects('open', {key});
+      await opening;
     }
-    return setActiveProject(project);
+    if (activationSerial === serial) return setActiveProject(project);
+    return activeProject;
   }
   window.MistDesktop = {
     get activeProjectKey() { return activeProject; },
