@@ -19,6 +19,10 @@ globalThis.MistV2={install(api){
   return true;
  }
  const chat=()=>api.chats.find(item=>item.id===api.selected);
+ function engineConversationId(conversation){
+  if(!conversation.engineConversationId){conversation.engineConversationId=window.crypto.randomUUID();api.persist()}
+  return conversation.engineConversationId;
+ }
  const element=(tag,className,text)=>{const node=document.createElement(tag);if(className)node.className=className;if(text!==undefined)node.textContent=text;return node};
  const button=(label,action,className='v2-button')=>{const node=element('button',className,label);node.type='button';node.onclick=action;return node};
  function download(name,content,type='application/json'){
@@ -412,8 +416,10 @@ globalThis.MistV2={install(api){
      const request=new AbortController();
      inflight.set(conv.id,request);
      try{
-      const messages=context.map(m=>({role:m.role,text:m.replyQuote?'Trecho citado: '+m.replyQuote+'\n\n'+m.text:m.text}));
-      result=await window.MistDesktop.generate(messages,window.MistModels.getSelected().id,request.signal);
+      const latest=context.at(-1),project=api.projects.find(item=>item.id===conv.projectId);
+      const messageText=latest.replyQuote?'Trecho citado: '+latest.replyQuote+'\n\n'+latest.text:latest.text;
+      result=await window.MistDesktop.generate(engineConversationId(conv),project?{id:project.id,name:project.name,description:project.description||''}:null,
+       conv.title,messageText,window.MistModels.getSelected().id,request.signal);
       if(request.signal.aborted||conv.archivedAt||!api.chats.includes(conv))return;
      }finally{
       if(inflight.get(conv.id)===request)inflight.delete(conv.id);
