@@ -4,11 +4,11 @@
 
 ## Base examinada
 
-**Base de código:** commit do motor `9251e67` (Luna 2), mais commits `4373022` e `ac23954` de sessão/projeto, descendentes do commit-base `0336c49b9c02f838c0fe8f9ae953f26ae75bc4c9`. O worktree isolado está em `/tmp/mist-atmosphere-agent`, branch `codex/atmosphere-agent-adapter`. A árvore contém `Orchestrator`, Tool System, Policy Gate, RunStore, `mist.desktop` e NEMOS.
+**Base de integração atual:** branch `integration/mist090-local`, HEAD `8f1e27e`, descendente da integração inicial `ceef7f8`. A árvore incorpora o motor de Luna 2, a identidade de sessão/projeto da Luna 2, o NEMOS da Luna 3 e o host revisado pela Luna 1. Contém `Orchestrator`, Tool System, Policy Gate, RunStore, `mist.desktop`, NEMOS e a ligação Qt da tarefa do agente.
 
-**Base de comportamento auditada:** checkpoint de Terminal Experience `Terminal-Experience-1.0/workspace-te12/source` (Mist 0.6.73.dev0+te.13, 22/11/2026). Essa fonte é externa ao worktree e não tem Git; proveniência: `workspace-te12/SOURCE-MANIFEST-te13.json`, SHA-256 `50374e6f9bf27c1fc1e33f69f491942c0a7f37b344a418b1d9632cb952f114d9`. A árvore versionada de Luna 2 oferece agora o núcleo necessário para a integração. O `Engine` de `mist.desktop` ainda expõe apenas `submit`, `memory` e `cancel`, com uma resposta JSON ao fim; ele ainda não encaminha eventos ou autorizações do agente.
+**Base de comportamento auditada:** checkpoint de Terminal Experience `Terminal-Experience-1.0/workspace-te12/source` (Mist 0.6.73.dev0+te.13, 22/11/2026). Essa fonte é externa ao worktree e não tem Git; proveniência: `workspace-te12/SOURCE-MANIFEST-te13.json`, SHA-256 `50374e6f9bf27c1fc1e33f69f491942c0a7f37b344a418b1d9632cb952f114d9`.
 
-Atmosphere hoje é uma página HTML local. `Mist-Atmosphere/README.md` informa que respostas e ferramentas são demonstrativas e não há provedor conectado. Seus controles de permissão, planejamento, meta e anexos são estado local do compositor; não concedem permissão ao motor.
+O desktop atual carrega a Atmosphere HTML e registra `AgentTaskEngine` como segundo objeto QWebChannel `agent`; a API do chat permanece em `engine`. O painel de tarefa chama o worker real e usa as ferramentas habilitadas do motor. Antes dessa integração, o HTML não encaminhava tarefas do agente. Em ambos os estados, controles de permissão, planejamento, meta e anexos da composição não criam concessões no motor; cada autorização da tarefa vai ao Policy Gate.
 
 ## Percurso mínimo proposto
 
