@@ -81,6 +81,26 @@ class DesktopAgentWorkerProtocolTests(unittest.TestCase):
         self.assertEqual(event["project_id"], "agent-test")
         self.assertEqual(event["project_binding"]["key"], "agent-test")
 
+    def test_authorization_uses_tool_description_when_preview_is_empty(self):
+        source = BlockingInput()
+        channel, execution, output = self.channel(source)
+        permission = self.permission()
+        permission.preview = ""
+        result = []
+        thread = threading.Thread(target=lambda: result.append(channel.decide(
+            permission, session_id=self.conversation, project_id="agent-test",
+            tool_description="Ler texto UTF-8 dentro da pasta autorizada.")))
+        thread.start()
+        source.lines.put(json.dumps({"type": "authorization_response", "task_id": self.task,
+                                    "conversation_id": self.conversation, "session_id": self.conversation,
+                                    "project_id": "agent-test", "action_id": self.call,
+                                    "decision": "deny"}) + "\n")
+        thread.join(timeout=2)
+        source.lines.put(None)
+        event = json.loads(output.getvalue().splitlines()[0])
+        self.assertEqual(event["safe_summary"], "Ler texto UTF-8 dentro da pasta autorizada.")
+        self.assertEqual(result, [False])
+
     def test_deny_does_not_authorize_and_cancel_interrupts_pending_prompt(self):
         source = BlockingInput()
         channel, execution, _ = self.channel(source)

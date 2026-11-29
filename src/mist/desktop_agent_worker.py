@@ -79,15 +79,18 @@ class JsonLineChannel:
                 self._condition.notify_all()
             self.execution.cancel()
 
-    def decide(self, permission, *, session_id, project_id):
+    def decide(self, permission, *, session_id, project_id, tool_description=None):
         action_id = str(permission.call_id)
         arguments = permission.arguments
         path = arguments.get("path") or arguments.get("cwd") or arguments.get("project")
+        summary = permission.preview or tool_description or (
+            f"O agente solicitou a ferramenta {permission.name} para a capacidade {permission.capability}."
+        )
         self.emit("authorization_required", run_id=str(self.execution.run_id) if self.execution.run_id else None,
                   session_id=session_id, project_id=project_id, action_id=action_id, call_id=action_id,
                   tool=permission.name, capability=permission.capability, effects=permission.effects,
                   execution_mode=permission.execution_mode, resource=path if isinstance(path, str) else None,
-                  safe_summary=permission.preview[:12000])
+                  safe_summary=summary[:12000])
         with self._condition:
             while action_id not in self._decisions and not self._closed:
                 self.execution.check()
@@ -236,7 +239,10 @@ def run_task(payload, config, state, *, input_stream=None, output_stream=None):
 
         from mist.console import Console
         def approve(permission, permission_execution):
-            return channel.decide(permission, session_id=conversation_id, project_id=project_id)
+            definition = console.tools.registry.get(permission.name) if console and console.tools else None
+            description = definition.spec.description if definition is not None else None
+            return channel.decide(permission, session_id=conversation_id, project_id=project_id,
+                                  tool_description=description)
 
         console = Console(app, root=str(root), tools=True, approve=approve, persistent=False)
         # This desktop task requires a person to decide each tool call. Keep the

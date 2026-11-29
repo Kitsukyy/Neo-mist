@@ -1,10 +1,10 @@
 # Aceite do agente desktop 0.9.0
 
-Este roteiro verifica a build instalada em um workspace descartável. Ele requer um provider local real que já esteja instalado e um modelo capaz de seguir instruções de ferramentas. A configuração default contém apenas FakeModel e o agente a recusa. Não baixe pesos nem altere o perfil habitual para executar o aceite.
+Este roteiro verifica a build instalada em um workspace descartável. O aceite registrado neste host usou Ollama local com Qwen3 1.7B e Qwen3 4B; pesos, runtime, perfil e arquivos ficaram em `/tmp`. O usuário autorizou explicitamente esse download. Para repetir em outro host, não baixe pesos sem autorização; configure apenas um provider local autorizado e mantenha `provider: ollama`, `external: false`, `destination: ollama-local` e `tool_protocol: mist_json`. Não use configuração NVIDIA: o desktop aceita apenas modelos locais.
 
 ## Preparação
 
-Instale a build integrada conforme o README e confirme que o checkout/pacote inclui o commit `7faeaed` ou posterior. Também é possível repetir a instalação do wheel entregue: `/tmp/mist-desktop-build-7faeaed/neo_mist-0.9.0-py3-none-any.whl` (SHA-256 `ec893649998c74edb2d03f2588badb8a640091759d8da40d5e1ebee918bc9103`). O smoke deste wheel confirmou que a janela carrega o painel, mas usou FakeModel apenas para abrir a UI e não executou tarefa. Crie um diretório temporário para estado, configuração e arquivo sintético. Copie os três arquivos de `examples/ollama` para uma pasta de configuração temporária e atualize somente o `model_id` para um alias já instalado no Ollama. Mantenha `provider: ollama`, `external: false` e `destination: ollama-local`. Não use configuração NVIDIA: o desktop aceita apenas modelos locais.
+Instale a build integrada conforme o README e confirme que o checkout/pacote inclui o commit `fd9c6cb` ou posterior. O wheel testado com a correção para descrições de autorização está em `/tmp/mist-real-agent/wheels/neo_mist-0.9.0-py3-none-any.whl` (SHA-256 `25a3cd3c4c1596f70fb034b6bfe64dd2cea8f704550c4a5d9138ebabfe882d5e`); instalado em `/tmp/mist-agent-wheel-verified`, ele foi usado para abrir a janela e executar as tarefas reais descritas abaixo. Crie diretório temporário para estado, configuração e arquivo sintético. Copie os três arquivos de `examples/ollama` para uma pasta de configuração temporária e ajuste `model_id` para um alias Ollama local já instalado.
 
 ```sh
 RUN_DIR="$(mktemp -d)"
@@ -45,7 +45,7 @@ O registro durável fica sob `$XDG_DATA_HOME/Mist Atmosphere/memory/memory.sqlit
 
 Para cancelamento seguro, inicie uma tarefa em outro arquivo sintético e use **Cancelar tarefa** enquanto o agente aguarda uma autorização. Confirme o estado `cancelled` e que o conteúdo não mudou. Para testar fechamento durante execução, inicie outro run e feche a janela durante uma operação pendente. Ao reabrir com o mesmo `XDG_DATA_HOME`, projeto, sessão e workspace, o painel consulta o RunStore. Ele não reaplica a ação. Confirme `automatic_replay=false`; se uma operação constar `unknown` ou `executing`, trate o efeito como indeterminado e examine o arquivo/recibo antes de qualquer nova tentativa.
 
-O host pede cancelamento cooperativo ao fechar; depois de 2,5 s pode terminar o processo. Nesse caso, a tela anterior pode não ter recebido o evento terminal. O estado persistido do RunStore e a inspeção ao reabrir são a fonte autoritativa. Permissões não são restauradas na inspeção. Se trocar o projeto ativo durante um run, confirme que a autorização/recibo continuam exibindo o projeto capturado pelo run.
+Ocultar/reexibir o painel não cancela a tarefa. Fechar a janela pede cancelamento cooperativo; depois de 2,5 s o host pode terminar o processo. Nesse caso, a tela anterior pode não ter recebido o evento terminal. O estado persistido do RunStore e a inspeção ao reabrir são a fonte autoritativa. Permissões não são restauradas na inspeção. Se trocar o projeto ativo durante um run, confirme que a autorização/recibo continuam exibindo o projeto capturado pelo run.
 
 ## Repetir as verificações automatizadas
 
@@ -60,6 +60,16 @@ PYTHONPATH=src python -m unittest discover -s tests -p 'test_desktop_session*.py
 ```
 
 Os testes automatizados exercitam o Tool System com arquivos temporários, processos Qt e workers sintéticos. Eles validam negação, autorização, recibos, cancelamento e binding, mas não substituem as etapas manuais acima: a seleção da ferramenta pelo modelo real e a janela integrada precisam ser observadas separadamente.
+
+## Evidência de inferência real e janela
+
+No host de validação, o runtime Ollama 0.40.19 e os modelos `qwen3:1.7b` (1,4 GB) e `qwen3:4b` (2,5 GB no catálogo) foram mantidos em `/tmp/mist-ollama-*`; não foi instalado serviço no sistema nem usada a chave NVIDIA. A configuração Ollama da Mist usa protocolo JSON de ferramentas (`mist_json`), não `message.tool_calls` nativo.
+
+Na janela Qt instalada e com projeto `mist-agent-ui`, run `7cd1463f-658a-422a-8342-42466acc3848`, a autorização de `edit_file` em `deny.txt` foi negada. O recibo informa `permission_denied`, `effect_state=none`, operação `not_executed`; conteúdo e SHA-256 permaneceram inalterados (`color=blue\n`). No run `1523dd12-e986-4999-aac3-8fd50dbe9e5b`, a edição autorizada de `allow.txt` produziu diff `color=blue` → `color=green`, recibo `succeeded`/`effect_state=applied` e digest `df1c303bd3548a0238b96abfa73e9e24e104d50ccea3a1a92630545f6e51f083`. A execução terminou `stalled`: o Qwen3 1.7B repetiu leituras e enviou campo `content` para `verify_file`, que aceita `expected_text` ou `expected_digest`; o motor rejeitou os argumentos inválidos sem repetir a edição. Portanto, o efeito autorizado e o arquivo são confirmados, mas a execução não teve terminal `completed` nem verificação final positiva nessa janela.
+
+Em worker separado no mesmo modelo, run `0782940e-9e43-4e51-aad8-f43adcf582eb` obteve recibos `succeeded` para `read_file`, `edit_file` e `verify_file`, com digest confirmado e arquivo `sample.txt` em `color=green\n`; encerrou `stalled` por `unchanged_attempt`. Qwen3 4B retornou `INVALID_RESPONSE` antes de operações. O painel de janela fechou duas execuções que aguardavam autorização de leitura: `ff1b654f-fdee-4d74-aaf4-d3ab3e2a5f19` e `d37f4b70-9508-41e3-b1a2-09f2827f7bf3`. Os recibos são `cancelled`/`not_executed`; reabrir consultou RunStore e não executou replay.
+
+A captura automatizada da janela instalada fica em `/tmp/mist-agent-ui/agent-window-result.png`. Esses ensaios usam modelo/provedor real e ferramenta/política/RunStore reais; cliques foram automatizados pela interface Qt/DOM e não são uma sessão manual. Troca de projeto durante execução ainda não foi exercitada manualmente. A inspeção de testes confirmou que os vínculos e decisões QProcess continuam associados ao projeto capturado.
 
 ## Capacidades fora do catálogo desktop
 
