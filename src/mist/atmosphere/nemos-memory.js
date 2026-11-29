@@ -51,6 +51,10 @@
 
     // In desktop mode these localStorage controls would mix different memory sources.
     root.querySelector('.v2-memory-library')?.setAttribute('hidden', '');
+    root.querySelector('.v2-memory-tools')?.setAttribute('hidden', '');
+    for (const selector of ['.section-topline', ':scope > h1', '.page-lead', '.tile-grid', '.note']) {
+      root.querySelector(selector)?.setAttribute('hidden', '');
+    }
     root.closest('.view')?.querySelector('.mist-memory-reader')?.setAttribute('hidden', '');
     document.querySelector('.sidebar-section[data-sidebar="memory"]')?.setAttribute('hidden', '');
 
@@ -62,7 +66,7 @@
     const setError = message => { error.textContent = message || ''; };
     const formatScope = value => {
       const s = value || {};
-      return [s.domain || s.profile || 'perfil atual', s.project || 'global'].join(' · ');
+      return [s.domain || (s.owner ? 'perfil ' + s.owner : s.profile || 'perfil atual'), s.project || 'global'].join(' · ');
     };
     const clearInspector = () => {
       selected = null; revision = null; draft = ''; conflict = false;
@@ -130,7 +134,10 @@
       if (!selected) return;
       const record = selected.record || {}, summary = selected.summary || {};
       inspector.append(el('h3', 'Origem da memória'));
-      inspector.append(el('p', (record.assertion?.content || summary.content || '') + '\nEstado: ' + (record.assertion?.state || summary.epistemic_state || 'não informado') + ' · Revisão ' + revision + '\nEscopo: ' + formatScope(record.scope || summary.scope), 'nemos-memory-meta'));
+      inspector.append(el('p', 'ID: ' + (record.id || summary.id || 'não informado') + '\n' +
+        (record.assertion?.content || summary.content || '') + '\nEstado: ' +
+        (record.assertion?.state || summary.epistemic_state || 'não informado') + ' · Revisão ' + revision +
+        '\nEscopo: ' + formatScope(record.scope || summary.scope), 'nemos-memory-meta'));
       const evidence = Array.isArray(record.evidence) ? record.evidence : [];
       if (evidence.length) {
         inspector.append(el('h3', 'Fontes'));
@@ -163,6 +170,7 @@
         field.setAttribute('aria-label', 'Texto corrigido'); field.value = draft;
         field.addEventListener('input', () => { draft = field.value; });
         const submit = el('button', 'Salvar correção'); submit.type = 'submit';
+        submit.disabled = conflict;
         form.append(el('label', 'Corrigir interpretação'), field, submit);
         form.addEventListener('submit', async event => {
           event.preventDefault();

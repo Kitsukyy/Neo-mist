@@ -3,6 +3,7 @@ import unittest
 from datetime import datetime, timezone
 from pathlib import Path
 import tempfile
+from types import SimpleNamespace
 from unittest.mock import patch
 from uuid import uuid4
 
@@ -11,6 +12,7 @@ from mist.bootstrap import create_application
 from mist.errors import ErrorCode, MistError
 from nemos import (Assertion, CreateCommand, EpistemicState, Evidence, MemoryKind,
                    MemoryRecord, Origin, Scope, Sensitivity, Source, Temporal)
+from mist.memory_types import MemoryCandidate, MemorySource, now
 
 
 class App:
@@ -80,6 +82,22 @@ class DesktopMemoryTests(unittest.TestCase):
         self.assertTrue(result["more"])
         self.assertTrue(app.closed)
 
+    def test_project_api_uses_motor_project_store_key(self):
+        with tempfile.TemporaryDirectory() as directory:
+            state = Path(directory)
+            created = desktop_worker.project_operation({
+                "operation": "create", "key": "atmosphere-project-id",
+                "name": "Projeto local", "objective": "Objetivo local"}, None, state)
+            opened = desktop_worker.project_operation({
+                "operation": "open", "key": "atmosphere-project-id"}, None, state)
+            catalog = desktop_worker.project_operation({"operation": "list"}, None, state)
+        self.assertEqual(created["key"], "atmosphere-project-id")
+        self.assertEqual(opened["key"], created["key"])
+        self.assertEqual(opened["revision"], created["revision"])
+        self.assertIn({"key": "atmosphere-project-id", "name": "Projeto local",
+                       "objective": "Objetivo local", "state": "active",
+                       "revision": created["revision"]}, catalog["items"])
+
     def test_native_search_uses_authorized_global_and_active_project_records(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)
@@ -113,6 +131,9 @@ class DesktopMemoryTests(unittest.TestCase):
             beta_record = add("Aurora beta prioridade", "beta")
             from mist import memory_controls
             app.use_project("alpha")
+            bridged = store.remember(MemoryCandidate(content="Aurora memória recuperável",
+                source=MemorySource(origin="user", session_id=uuid4(), message_id=uuid4(),
+                                    timestamp=now()), project="alpha"))
             visible = memory_controls.listing(app, limit=1, offset=0, query="prioridade")
             self.assertTrue(visible["more"])
             visible_ids = {item["id"] for item in visible["items"]}
@@ -120,6 +141,9 @@ class DesktopMemoryTests(unittest.TestCase):
                 app, limit=1, offset=1, query="prioridade")["items"])
             self.assertEqual(visible_ids, {str(global_record.id), str(alpha_record.id)})
             self.assertNotIn(str(beta_record.id), visible_ids)
+            bridged_search = memory_controls.listing(app, query="recuperável")
+            self.assertEqual(bridged_search["items"][0]["id"], str(bridged.id))
+            self.assertTrue(bridged_search["items"][0]["can_correct"])
 
             inspected = memory_controls.inspect(app, str(alpha_record.id))
             self.assertEqual(inspected["summary"]["scope"]["project"],
@@ -129,6 +153,11 @@ class DesktopMemoryTests(unittest.TestCase):
             with self.assertRaises(MistError) as raised:
                 memory_controls.mutate(app, alpha_record.id, 1, "correct", text="rascunho obsoleto")
             self.assertEqual(raised.exception.code, ErrorCode.TOOL_CONFLICT)
+            memory_controls.mutate(app, bridged.id, 1, "correct", text="Aurora memória corrigida")
+            assembly = store.assemble_context("Aurora memória corrigida", "alpha",
+                settings=app.settings.memory, counter=SimpleNamespace(
+                    count=lambda text: len(text.encode("utf-8"))), token_budget=2000)
+            self.assertEqual(assembly.items[0].candidate.content, "Aurora memória corrigida")
 
 
 if __name__ == "__main__":
