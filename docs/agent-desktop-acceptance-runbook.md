@@ -4,7 +4,7 @@ Este roteiro verifica a build instalada em um workspace descartável. Ele requer
 
 ## Preparação
 
-Instale a build integrada conforme o README e confirme que o checkout/pacote inclui o commit `86b21c0` ou posterior. Também é possível repetir a instalação do wheel entregue: `/tmp/mist-desktop-build/neo_mist-0.9.0-py3-none-any.whl` (SHA-256 `d6c589fff043a65746cc2531b6956392ee8b0312fc0a99807af3f77bb1b91946`). O smoke deste wheel confirmou que a janela carrega o painel, mas usou FakeModel apenas para abrir a UI e não executou tarefa. Crie um diretório temporário para estado, configuração e arquivo sintético. Copie os três arquivos de `examples/ollama` para uma pasta de configuração temporária e atualize somente o `model_id` para um alias já instalado no Ollama. Mantenha `provider: ollama`, `external: false` e `destination: ollama-local`. Não use configuração NVIDIA: o desktop aceita apenas modelos locais.
+Instale a build integrada conforme o README e confirme que o checkout/pacote inclui o commit `7faeaed` ou posterior. Também é possível repetir a instalação do wheel entregue: `/tmp/mist-desktop-build-7faeaed/neo_mist-0.9.0-py3-none-any.whl` (SHA-256 `ec893649998c74edb2d03f2588badb8a640091759d8da40d5e1ebee918bc9103`). O smoke deste wheel confirmou que a janela carrega o painel, mas usou FakeModel apenas para abrir a UI e não executou tarefa. Crie um diretório temporário para estado, configuração e arquivo sintético. Copie os três arquivos de `examples/ollama` para uma pasta de configuração temporária e atualize somente o `model_id` para um alias já instalado no Ollama. Mantenha `provider: ollama`, `external: false` e `destination: ollama-local`. Não use configuração NVIDIA: o desktop aceita apenas modelos locais.
 
 ```sh
 RUN_DIR="$(mktemp -d)"
