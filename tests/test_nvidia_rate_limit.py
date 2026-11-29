@@ -32,6 +32,28 @@ class NvidiaRateLimitTests(unittest.TestCase):
                 NvidiaProvider(SYNTHETIC_KEY).generate(request)
         self.assertEqual(starts, [0.0, MIN_REQUEST_INTERVAL, 2 * MIN_REQUEST_INTERVAL])
 
+    def test_configured_spacing_is_respected_across_distinct_adapters(self):
+        starts=[]
+        def connect(*args,**kwargs):starts.append(self.clock.now);return Connection()
+        with patch('mist.nvidia.http.client.HTTPSConnection',side_effect=connect):
+            for interval in (30.0,MIN_REQUEST_INTERVAL,30.0):
+                NvidiaProvider(SYNTHETIC_KEY,min_interval=interval).generate(remote_envelope())
+        self.assertEqual(starts,[0.0,30.0,60.0])
+
+    def test_bootstrap_loads_interval_and_invalid_values_cannot_reduce_the_gate(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root=Path(directory);config=root/'config';config.mkdir()
+            for name in ('constitution.json','personality.json'):(config/name).write_bytes((EXAMPLE/name).read_bytes())
+            settings=json.loads((EXAMPLE/'settings.json').read_text());settings['provider_min_interval_seconds']=30.0
+            (config/'settings.json').write_text(json.dumps(settings))
+            app=create_application(config,root/'audit',allow_external=True,api_key=SYNTHETIC_KEY,memory_dir=root/'memory')
+            try:self.assertEqual(app.gateway.providers['nvidia'].min_interval,30.0)
+            finally:app.close()
+        for value in (0,2.0,121,float('nan'),float('inf'),True,'30'):
+            with self.subTest(value=value),self.assertRaises(MistError) as caught:
+                NvidiaProvider(SYNTHETIC_KEY,min_interval=value)
+            self.assertEqual(caught.exception.code,ErrorCode.CONFIGURATION)
+
     def test_long_response_needs_no_additional_delay(self):
         connection = Connection()
         def respond():

@@ -12,7 +12,7 @@ from mist.cli import main
 from mist.config import load_config
 from mist.errors import ErrorCode, MistError
 from mist.nvidia import DESTINATION, HOST, MAX_RESPONSE_BYTES, PATH, NvidiaProvider, NvidiaRequestGate
-from mist.schemas import AuditReason, ModelConfig, Sensitivity
+from mist.schemas import AuditReason, ModelConfig, Sensitivity, Speed
 from test_core import RecordingAudit, envelope
 
 SYNTHETIC_KEY = "nvapi-" + "synthetic-not-a-real-key-0123456789"
@@ -42,6 +42,41 @@ def remote_envelope(text="teste"):
         id="nvidia-test", provider="nvidia", model_id="nvidia/nemotron-3.5-lightning-30b-a3b",
         external=True, destination=DESTINATION, enable_thinking=False,
     )})
+
+
+class OpenArgumentsMode(unittest.TestCase):
+    def test_super_35_uses_published_sampling_without_changing_model_or_thinking(self):
+        e=remote_envelope();provider=NvidiaProvider(SYNTHETIC_KEY)
+        for model_id,temperature,top_p in (
+                ('nvidia/nemotron-3.5-super-vl-120b-a12b',1.0,0.95),
+                ('nvidia/nemotron-3.5-lightning-30b-a3b',0.2,None)):
+            target=e.model.model_copy(update={'model_id':model_id})
+            payload=provider._payload(e.model_copy(update={'model':target}))
+            self.assertEqual(payload['model'],model_id)
+            self.assertEqual(payload['temperature'],temperature)
+            self.assertEqual(payload.get('top_p'),top_p)
+            self.assertEqual(payload['chat_template_kwargs'],{'enable_thinking':False})
+
+    def test_explicit_json_mode_keeps_original_local_contract(self):
+        from mist.orchestrator import ARGUMENTS_CONTRACT
+        e=remote_envelope()
+        e=e.model_copy(update={'model':e.model.model_copy(update={'structured_output':'json_object'}),
+            'request':e.request.model_copy(update={'output_contract':ARGUMENTS_CONTRACT})})
+        payload=NvidiaProvider(SYNTHETIC_KEY)._payload(e)
+        self.assertEqual(payload['response_format'],{'type':'json_object'})
+        self.assertIs(e.request.output_contract,ARGUMENTS_CONTRACT)
+    def test_open_tool_arguments_use_schema_with_local_contract_retained(self):
+        from mist.orchestrator import ARGUMENTS_CONTRACT
+        from mist.output import OutputContract,OutputField
+        self.assertNotIn('encoded_object',ARGUMENTS_CONTRACT.instructions())
+        self.assertIn('object',ARGUMENTS_CONTRACT.instructions())
+        e=remote_envelope()
+        request=e.request.model_copy(update={'output_contract':ARGUMENTS_CONTRACT})
+        provider=NvidiaProvider(SYNTHETIC_KEY)
+        self.assertEqual(provider._payload(e.model_copy(update={'request':request}))['response_format']['type'],'json_schema')
+        fixed=OutputContract(fields=(OutputField(name='message',type='string'),))
+        request=e.request.model_copy(update={'output_contract':fixed})
+        self.assertEqual(provider._payload(e.model_copy(update={'request':request}))['response_format']['type'],'json_schema')
 
 
 class Response:
@@ -133,6 +168,115 @@ class NvidiaTests(unittest.TestCase):
         self.assertIsNone(provider.last_usage)
         self.assertIsNone(provider.last_finish_reason)
 
+    def test_complete_structured_json_repair_remains_cancellable_and_observed(self):
+        from mist.execution import Execution
+        from mist.output import OutputContract,OutputField
+        events=[];execution=Execution(events.append);execution.structured_streaming=False
+        contract=OutputContract(fields=(OutputField(name='answer',type='string'),))
+        env=remote_envelope();env=env.model_copy(update={'request':env.request.model_copy(update={'output_contract':contract})})
+        text='{"answer":"real transport fixture"}'
+        connection=Connection(Response(data={'choices':[{'message':{'role':'assistant','content':text},'finish_reason':'stop'}]}))
+        with patch('mist.nvidia.http.client.HTTPSConnection',return_value=connection):
+            result=NvidiaProvider(SYNTHETIC_KEY).generate_stream(env,execution)
+        self.assertEqual(result,text)
+        self.assertFalse(json.loads(connection.requests[0][2]['body'])['stream'])
+        self.assertEqual(json.loads(connection.requests[0][2]['body'])['response_format'],{'type':'json_object'})
+        self.assertEqual(contract.validate_output(result),{'answer':'real transport fixture'})
+        self.assertEqual(events[-1].text,text)
+        self.assertIsNone(execution._interrupt)
+
+    def test_final_protocol_repair_omits_remote_constraint_but_keeps_local_contract(self):
+        from mist.execution import Execution
+        from mist.output import OutputContract,OutputField
+        execution=Execution();execution.structured_streaming=False;execution.structured_repair=2
+        contract=OutputContract(fields=(OutputField(name='answer',type='string'),))
+        env=remote_envelope();env=env.model_copy(update={'request':env.request.model_copy(update={'output_contract':contract})})
+        text='{"answer":"checked locally"}'
+        connection=Connection(Response(data={'choices':[{'message':{'role':'assistant','content':text},'finish_reason':'stop'}]}))
+        with patch('mist.nvidia.http.client.HTTPSConnection',return_value=connection):
+            result=NvidiaProvider(SYNTHETIC_KEY).generate_stream(env,execution)
+        payload=json.loads(connection.requests[0][2]['body'])
+        self.assertNotIn('response_format',payload)
+        self.assertFalse(payload['stream'])
+        self.assertEqual(contract.validate_output(result),{'answer':'checked locally'})
+        self.assert_code(ErrorCode.INVALID_RESPONSE,lambda:contract.validate_output('{"answer":{}}'))
+
+    def test_optimized_transport_reuses_a_live_connection_on_the_next_generation(self):
+        response_data = {"choices": [{"message": {"role": "assistant", "content": "ok"},
+                                      "finish_reason": "stop"}]}
+
+        class LiveSocket:
+            def settimeout(self, _timeout):
+                pass
+
+        class ReusableConnection(Connection):
+            def __init__(self):
+                super().__init__()
+                self.sock = LiveSocket()
+
+            def getresponse(self):
+                response = Response(data=response_data)
+                response.will_close = False
+                return response
+
+        request = remote_envelope().request.model_copy(update={"speed": Speed.OPTIMIZED})
+        envelope = remote_envelope().model_copy(update={"request": request})
+        provider = NvidiaProvider(SYNTHETIC_KEY)
+        connection = ReusableConnection()
+        with patch("mist.nvidia.http.client.HTTPSConnection", return_value=connection) as factory:
+            self.assertEqual(provider.generate(envelope), "ok")
+            self.assertFalse(provider.last_timings["connection_reused"])
+            self.assertIs(provider._connection, connection)
+            self.assertEqual(provider.generate(envelope), "ok")
+            self.assertTrue(provider.last_timings["connection_reused"])
+            self.assertEqual(factory.call_count, 1)
+            self.assertEqual(len(connection.requests), 2)
+            self.assertFalse(connection.closed)
+        provider.close()
+        self.assertTrue(connection.closed)
+
+    def test_failed_reused_connection_is_closed_without_retry_and_next_call_reopens(self):
+        response_data = {"choices": [{"message": {"role": "assistant", "content": "ok"},
+                                      "finish_reason": "stop"}]}
+
+        class LiveSocket:
+            def settimeout(self, _timeout):
+                pass
+
+        class DropsOnSecondRequest(Connection):
+            def __init__(self):
+                super().__init__()
+                self.sock = LiveSocket()
+
+            def request(self, method, path, **kwargs):
+                super().request(method, path, **kwargs)
+                if len(self.requests) == 2:
+                    raise OSError("synthetic reused socket failure")
+
+            def getresponse(self):
+                response = Response(data=response_data)
+                response.will_close = False
+                return response
+
+        request = remote_envelope().request.model_copy(update={"speed": Speed.OPTIMIZED})
+        envelope = remote_envelope().model_copy(update={"request": request})
+        provider = NvidiaProvider(SYNTHETIC_KEY)
+        broken = DropsOnSecondRequest()
+        recovered = Connection()
+        with patch("mist.nvidia.http.client.HTTPSConnection", side_effect=[broken, recovered]) as factory:
+            self.assertEqual(provider.generate(envelope), "ok")
+            with self.assertRaises(MistError) as raised:
+                provider.generate(envelope)
+            self.assertEqual(raised.exception.code, ErrorCode.PROVIDER_FAILURE)
+            self.assertEqual(len(broken.requests), 2)
+            self.assertEqual(factory.call_count, 1)
+            self.assertTrue(broken.closed)
+            self.assertIsNone(provider._connection)
+            self.assertEqual(provider.generate(envelope), "Olá, sou a Mist.")
+            self.assertEqual(factory.call_count, 2)
+            self.assertFalse(provider.last_timings["connection_reused"])
+        provider.close()
+
     def test_http_errors_are_safe_and_never_read_body_or_retry(self):
         for status, code in ((401, ErrorCode.PROVIDER_AUTH), (403, ErrorCode.PROVIDER_AUTH),
                              (429, ErrorCode.RATE_LIMIT), (404, ErrorCode.PROVIDER_UNAVAILABLE),
@@ -151,6 +295,19 @@ class NvidiaTests(unittest.TestCase):
                 self.assertEqual(response.reads, 0)
                 self.assertEqual(len(connection.requests), 1)
                 self.assertTrue(connection.closed)
+
+    def test_http_status_is_numeric_and_resets_when_no_response_arrives(self):
+        provider = NvidiaProvider(SYNTHETIC_KEY)
+        response = Response(status=503, raw=b'do not read or expose this diagnostic body')
+        connection = Connection(response)
+        with patch('mist.nvidia.http.client.HTTPSConnection', return_value=connection):
+            self.assert_code(ErrorCode.PROVIDER_UNAVAILABLE, lambda: provider.generate(remote_envelope()))
+        self.assertEqual(provider.last_http_status, 503)
+        self.assertEqual(response.reads, 0)
+        self.assertEqual(len(connection.requests), 1)
+        with patch('mist.nvidia.http.client.HTTPSConnection', return_value=Connection(error=TimeoutError())):
+            self.assert_code(ErrorCode.PROVIDER_TIMEOUT, lambda: provider.generate(remote_envelope()))
+        self.assertIsNone(provider.last_http_status)
 
     def test_timeout_and_connection_error_are_safe(self):
         for error, code in ((TimeoutError(SYNTHETIC_KEY), ErrorCode.PROVIDER_TIMEOUT),
@@ -183,7 +340,7 @@ class NvidiaTests(unittest.TestCase):
             connection = Connection(Response(data={"choices": [{"message": message, "finish_reason": "stop"}]}))
             self.assert_code(ErrorCode.INVALID_RESPONSE, lambda: self.call(connection))
         connection = Connection(Response(data={"choices": [{"message": {"role": "assistant", "content": "incompleta"}, "finish_reason": "length"}]}))
-        self.assert_code(ErrorCode.INVALID_RESPONSE, lambda: self.call(connection))
+        self.assert_code(ErrorCode.RESPONSE_LIMIT, lambda: self.call(connection))
 
     def test_transport_rejects_mismatched_destination_without_network(self):
         for change in ({"external": False}, {"destination": "other"}, {"provider": "fake"}):

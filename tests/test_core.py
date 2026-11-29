@@ -104,7 +104,10 @@ class MistTests(unittest.TestCase):
         self.assertEqual(provider.calls, [])
 
     def test_recognized_credentials_never_leave(self):
-        for text in ("sk-synthetic012345678901", "senha=synthetic-secret", "-----BEGIN PRIVATE KEY-----"):
+        for text in ("sk-synthetic012345678901", "senha=synthetic-secret", "-----BEGIN PRIVATE KEY-----",
+                     "ghp_" + "A" * 36, "github_pat_" + "B" * 40, "ghs_" + "C" * 36,
+                     "AKIA" + "D" * 16, "Authorization: Bearer " + "E" * 32,
+                     "-----BEGIN ENCRYPTED PRIVATE KEY-----"):
             with self.subTest(text=text):
                 gateway, provider, _ = self.gateway()
                 self.assert_code(ErrorCode.GUARD_BLOCKED, gateway.generate, envelope(text))
@@ -165,7 +168,7 @@ class MistTests(unittest.TestCase):
         self.assertEqual(len(provider.calls), 1)
 
     def test_invalid_provider_responses_are_rejected(self):
-        for output in ("", "   ", None, 12, "x" * 32001):
+        for output in ("", "   ", None, 12, "x" * 131073):
             with self.subTest(output_type=type(output)):
                 gateway, provider, audit = self.gateway(StubProvider(output))
                 self.assert_code(ErrorCode.INVALID_RESPONSE, gateway.generate, envelope())
@@ -211,17 +214,22 @@ class MistTests(unittest.TestCase):
             self.assertEqual(provider.calls[-1].model.id, expected)
 
     def test_context_budget_removes_complete_turns(self):
-        # Leave room for the expanded identity and one complete turn, then force eviction.
-        app, provider = self.app(output="r" * 500, context=3000)
-        for _ in range(5):
+        # Measure the real system overhead, then allow exactly one previous turn.
+        # Wording changes must not turn this into a test of a fixed prompt size.
+        app, provider = self.app(output="r" * 500)
+        app.handle("u" * 500)
+        budget = sum(len(m.content) for m in provider.calls[-1].request.messages) + 1000
+        app.settings = app.settings.model_copy(update={'max_context_chars': budget})
+        for _ in range(4):
             app.handle("u" * 500)
         for request in provider.calls:
             messages = request.request.messages
-            self.assertLessEqual(sum(len(m.content) for m in messages), 3000)
+            self.assertLessEqual(sum(len(m.content) for m in messages), budget)
             self.assertEqual(messages[0].role, Role.SYSTEM)
             self.assertEqual(messages[-1].role, Role.USER)
             self.assertEqual(len(messages) % 2, 0)
-        self.assertEqual(len(app.history) % 2, 0)
+        self.assertEqual(len(provider.calls[-1].request.messages), 4)
+        self.assertEqual(len(app.history), 2)
 
     def test_local_only_taints_reply_and_future_context(self):
         app, provider = self.app()
@@ -235,7 +243,7 @@ class MistTests(unittest.TestCase):
         app, provider = self.app()
         app.handle("olá")
         history = app.history
-        for value in ("", "   ", None, "x" * 8001):
+        for value in ("", "   ", None, "x" * (app.settings.max_input_chars + 1)):
             self.assert_code(ErrorCode.INVALID_INPUT, app.handle, value)
         self.assertEqual(app.history, history)
         self.assertEqual(len(provider.calls), 1)

@@ -246,6 +246,24 @@ class HTTPUITests(unittest.TestCase):
         for path in ('/../pyproject.toml','/web/../../etc/passwd','/api/export?path=/etc/passwd','/?token=anything'):
             self.assertEqual(self.request('GET',path,headers=self.headers())[0],404)
 
+    def test_malformed_chat_is_bad_input_without_persistent_or_history_changes(self):
+        for invalid in ('\x00','\ud800','\udfff'):
+            status,_,body=self.request('GET','/api/state',headers=self.headers())
+            self.assertEqual(status,200)
+            before=json.loads(body)
+            command=json.dumps({'op':'chat','revision':before['revision'],
+                                'text':'Meu objetivo é aprender'+invalid+'Python','local':True})
+            status,_,body=self.request('POST','/api/command',command,self.headers())
+            self.assertEqual(status,400)
+            self.assertEqual(json.loads(body)['code'],ErrorCode.INVALID_INPUT.value)
+            self.assertEqual(json.loads(body)['notices'],[])
+            status,_,body=self.request('GET','/api/state',headers=self.headers())
+            self.assertEqual(status,200)
+            after=json.loads(body)
+            self.assertEqual(after['memories'],before['memories'])
+            self.assertEqual(after['history'],before['history'])
+            self.assertEqual(after['revision'],before['revision']+1)
+
     def test_invalid_json_types_sizes_and_transfer_encoding(self):
         for body in ('{','[]','null','{"op":"reset","revision":true}', 'x'*32769):
             self.assertEqual(self.request('POST','/api/command',body,self.headers())[0],400)

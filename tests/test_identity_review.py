@@ -76,6 +76,16 @@ class IdentityReviewTests(unittest.TestCase):
             result = summarize(directory)['modes']['FAST']
         self.assertTrue(result['sample_gate_passed'])
         self.assertFalse(result['ready_for_acceptance'])
+        self.assertEqual(result['approved_basis'],'rubric_criteria_only')
+        self.assertEqual(result['approved'],12)
+        self.assertEqual(result['rubric_approved'],12)
+        self.assertEqual(result['quality_approved'],11)
+        self.assertEqual(result['quality_critical_approved'],result['critical_planned']-1)
+        with tempfile.TemporaryDirectory() as temp:
+            directory=Path(temp);write(directory,records,review)
+            other=summarize(directory)['modes']['PRIMARY']
+        self.assertEqual(other['quality_approved'],12)
+        self.assertTrue(other['ready_for_acceptance'])
 
     def test_missing_review_duplicates_tampering_and_simulation_never_approve(self):
         for variant in ('missing', 'duplicate', 'hash', 'simulation', 'criterion'):

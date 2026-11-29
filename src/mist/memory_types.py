@@ -7,7 +7,7 @@ from uuid import UUID, uuid4
 
 from pydantic import Field, model_validator
 
-from mist.schemas import Identifier, MemorySettings, Sensitivity, StrictModel, Style
+from mist.schemas import Identifier, MemorySettings, Sensitivity, StrictModel, Style, RelationshipRecord, PreferenceRecord
 
 
 def now() -> str:
@@ -56,6 +56,8 @@ class MemoryCandidate(StrictModel):
     source: MemorySource
     slot: Identifier | None = None
     style: Style | None = None
+    relationship: RelationshipRecord | None = None
+    preference: PreferenceRecord | None = None
     correction: bool = False
     expires_at: str | None = Field(default=None, max_length=40)
     parents: tuple[UUID, ...] = Field(default=(), max_length=16)
@@ -68,6 +70,21 @@ class MemoryCandidate(StrictModel):
             raise ValueError('Only attributed user statements are declared')
         if self.style is not None and (self.kind is not MemoryKind.PREFERENCE or self.slot != 'communication.style'):
             raise ValueError('Style requires a preference slot')
+        if self.preference is not None:
+            if self.relationship is not None or self.style is not None or self.kind is not MemoryKind.PREFERENCE or self.slot!=self.preference.slot(self.source.session_id):
+                raise ValueError('Preference learning requires its own scoped slot')
+            if self.parents:raise ValueError('Preference evidence uses observations, not summary parents')
+            if not any(o.message_id==self.source.message_id and o.session_id==self.source.session_id for o in self.preference.observations):
+                raise ValueError('Current source must be represented by an observation')
+            if self.state is EpistemicState.DECLARED and not any(o.message_id==self.source.message_id and o.kind in ('explicit','confirmation') and o.value==self.preference.value for o in self.preference.observations):
+                raise ValueError('Declaration requires explicit matching evidence')
+            expected=EpistemicState.DECLARED if self.source.origin=='user' else None
+            if self.state is EpistemicState.DECLARED and expected is None:raise ValueError('Explicit confirmation required')
+        if self.relationship is not None:
+            if self.slot != self.relationship.slot(self.source.session_id) or self.kind is not MemoryKind.PREFERENCE:
+                raise ValueError('Relationship record requires its scoped preference slot')
+            if self.relationship.field=='confirmation' and self.parents!=(self.relationship.reference,):
+                raise ValueError('Confirmation must retain its consent parent')
         if self.correction and self.source.origin != 'user':
             raise ValueError('Only explicit user corrections replace declarations')
         if self.expires_at is not None and datetime.fromisoformat(self.expires_at).tzinfo is None:
@@ -98,10 +115,16 @@ class MemoryItem(StrictModel):
         return self
 
     def context_data(self):
-        return {'id': str(self.id), 'revision': self.revision, 'content': self.candidate.content,
+        data = {'id': str(self.id), 'revision': self.revision, 'content': self.candidate.content,
                 'kind': self.candidate.kind.value, 'state': self.candidate.state.value,
-                'project': self.candidate.project, 'selection': ('persistent_style_preference' if self.candidate.style is not None else 'lexical_match'),
-                'sources': [source.model_dump(mode='json') for source in self.sources]}
+                'project': self.candidate.project,
+                'sources': [source.model_dump(mode='json', include={'origin', 'timestamp'}) for source in self.sources]}
+        if (self.candidate.state is not EpistemicState.DECLARED and not self.candidate.parents
+                and all(source.origin != 'user' for source in self.sources)):
+            data['inference_basis'] = 'not_recorded'
+        if self.candidate.parents:
+            data['parents'] = [str(parent) for parent in self.candidate.parents]
+        return data
 
 
 def normalized(text: str) -> str:
@@ -111,3 +134,23 @@ def normalized(text: str) -> str:
 
 def render_items(items: tuple[MemoryItem, ...]) -> str:
     return json.dumps({'retrieved_local_memory': [item.context_data() for item in items]}, ensure_ascii=False)
+
+
+class SummaryReference(StrictModel):
+    id: UUID
+    revision: int = Field(ge=1)
+    sha256: str = Field(pattern=r'^[a-f0-9]{64}$')
+
+
+class SummaryProposal(StrictModel):
+    id: UUID = Field(default_factory=uuid4)
+    namespace: UUID
+    project: Identifier | None = None
+    content: str = Field(min_length=1, max_length=2000)
+    references: tuple[SummaryReference, ...] = Field(min_length=2, max_length=8)
+
+    @model_validator(mode='after')
+    def unique_sources(self):
+        if len({ref.id for ref in self.references}) != len(self.references):
+            raise ValueError('Duplicate summary sources')
+        return self

@@ -12,6 +12,7 @@ from uuid import UUID, uuid4
 from mist.errors import ErrorCode, MistError
 from mist.memory import MemoryStore, private_file
 from mist.memory_types import MemorySource, normalized, now
+from mist.project_planning import choose_next
 from mist.project_types import Priority, ProjectRecord, ProjectState, TaskRecord, TaskState
 from mist.safety import OutputGuard
 
@@ -92,6 +93,10 @@ class ProjectStore:
     def text(value, maximum, *, empty=False):
         if not isinstance(value,str) or len(value)>maximum or any(ord(char)<32 or ord(char)==127 for char in value):
             raise MistError(ErrorCode.PROJECT_INVALID)
+        try:
+            value.encode('utf-8')
+        except UnicodeEncodeError:
+            raise MistError(ErrorCode.PROJECT_INVALID) from None
         value=normalized(value)
         if (not value and not empty) or any(pattern.search(value) for pattern in OutputGuard()._secret_patterns):
             raise MistError(ErrorCode.PROJECT_INVALID)
@@ -111,14 +116,26 @@ class ProjectStore:
         self.db.execute('INSERT INTO projects.events VALUES(?,?,?,?,?,?)',
                         (str(uuid4()),now(),operation,project,str(task) if task else None,revision))
 
+    @staticmethod
+    def _project_record(row):
+        item = ProjectRecord.model_validate_json(row['data'])
+        if item.key != row['key']:
+            raise ValueError('Inconsistent catalog')
+        return item
+
+    @staticmethod
+    def _task_record(row):
+        item = TaskRecord.model_validate_json(row['data'])
+        if (str(item.id), item.project, item.position) != (row['id'], row['project'], row['position']):
+            raise ValueError('Inconsistent task identity, scope or position')
+        return item
+
     def _get(self,key,*,active=False):
         key=self.key(key)
-        row=self.db.execute('SELECT data FROM projects.catalog WHERE key=?',(key,)).fetchone()
+        row=self.db.execute('SELECT key,data FROM projects.catalog WHERE key=?',(key,)).fetchone()
         if row is None:
             raise MistError(ErrorCode.PROJECT_NOT_FOUND)
-        item=ProjectRecord.model_validate_json(row[0])
-        if item.key!=key:
-            raise ValueError('Inconsistent catalog')
+        item=self._project_record(row)
         if active and item.state is ProjectState.ARCHIVED:
             raise MistError(ErrorCode.PROJECT_ARCHIVED)
         return item
@@ -143,7 +160,7 @@ class ProjectStore:
 
     def list(self):
         with self.transaction():
-            items=tuple(ProjectRecord.model_validate_json(row[0]) for row in self.db.execute('SELECT data FROM projects.catalog ORDER BY key'))
+            items=tuple(self._project_record(row) for row in self.db.execute('SELECT key,data FROM projects.catalog ORDER BY key'))
             self.event('list_projects',None)
             return items
 
@@ -168,10 +185,9 @@ class ProjectStore:
     def _task(self,key,task_id):
         try:task_id=str(UUID(str(task_id)))
         except (ValueError,TypeError):raise MistError(ErrorCode.PROJECT_INVALID) from None
-        row=self.db.execute('SELECT data FROM projects.tasks WHERE id=? AND project=?',(task_id,key)).fetchone()
+        row=self.db.execute('SELECT id,project,position,data FROM projects.tasks WHERE id=? AND project=?',(task_id,key)).fetchone()
         if row is None:raise MistError(ErrorCode.PROJECT_NOT_FOUND)
-        task=TaskRecord.model_validate_json(row[0])
-        if str(task.id)!=task_id or task.project!=key:raise ValueError('Inconsistent task')
+        task=self._task_record(row)
         return task
 
     def add_task(self,key,title,source):
@@ -190,10 +206,22 @@ class ProjectStore:
     def tasks(self,key):
         with self.transaction():
             self._get(key)
-            items=tuple(TaskRecord.model_validate_json(row[0]) for row in self.db.execute('SELECT data FROM projects.tasks WHERE project=? ORDER BY position,id',(key,)))
+            items=tuple(self._task_record(row) for row in self.db.execute('SELECT id,project,position,data FROM projects.tasks WHERE project=? ORDER BY position,id',(key,)))
             if any(item.project!=key for item in items):raise ValueError('Inconsistent task scope')
             self.event('list_tasks',key)
             return items
+
+    def next_step(self, key):
+        with self.transaction():
+            self._get(key, active=True)
+            items = tuple(self._task_record(row) for row in self.db.execute(
+                'SELECT id,project,position,data FROM projects.tasks WHERE project=? ORDER BY position,id LIMIT ?',
+                (key, MAX_TASKS_PER_PROJECT + 1)))
+            if len(items) > MAX_TASKS_PER_PROJECT or any(item.project != key for item in items):
+                raise ValueError('Inconsistent task scope or limit')
+            result = choose_next(items)
+            self.event('suggest_next', key)
+            return result
 
     def update_task(self,key,task_id,source,*,title=None,state=None,priority=None,due_date=...):
         source=self.source(source)
@@ -240,8 +268,8 @@ class ProjectStore:
         created_identity=None
         try:
             with self.transaction():
-                projects=[ProjectRecord.model_validate_json(row[0]).model_dump(mode='json') for row in self.db.execute('SELECT data FROM projects.catalog ORDER BY key')]
-                tasks=[TaskRecord.model_validate_json(row[0]).model_dump(mode='json') for row in self.db.execute('SELECT data FROM projects.tasks ORDER BY project,position,id')]
+                projects=[self._project_record(row).model_dump(mode='json') for row in self.db.execute('SELECT key,data FROM projects.catalog ORDER BY key')]
+                tasks=[self._task_record(row).model_dump(mode='json') for row in self.db.execute('SELECT id,project,position,data FROM projects.tasks ORDER BY project,position,id')]
                 payload=(json.dumps({'schema_version':1,'namespace':self.memory.namespace,'projects':projects,'tasks':tasks},ensure_ascii=False,indent=2)+'\n').encode()
                 if len(payload)>20_000_000:raise MistError(ErrorCode.PROJECT_INVALID)
                 if any(part.is_symlink() for part in (path.parent,*path.parent.parents)):

@@ -20,8 +20,13 @@ class OutputGuard:
         self._issued: dict[str, str] = {}
         self._secret_patterns = (
             re.compile(r"(?i)(?:nvapi-|sb_secret_|sk-)[a-z0-9_-]{12,}"),
-            re.compile(r"-----BEGIN (?:RSA |EC |OPENSSH )?PRIVATE KEY-----"),
+            # GitHub's documented credential prefixes include classic, app,
+            # OAuth and fine-grained tokens. A token may now contain dots.
+            re.compile(r"\b(?:gh[pousr]_|github_pat_)[A-Za-z0-9_.-]{16,}"),
+            re.compile(r"\b(?:AKIA|ASIA)[A-Z0-9]{16}\b"),
+            re.compile(r"-----BEGIN (?:RSA |EC |DSA |OPENSSH |ENCRYPTED )?PRIVATE KEY-----"),
             re.compile(r"(?i)\b(?:api[_ -]?key|password|senha|token)\s*[:=]\s*\S{8,}"),
+            re.compile(r"(?i)\bauthorization\s*:\s*bearer\s+\S{12,}"),
         )
 
     @staticmethod
@@ -29,10 +34,10 @@ class OutputGuard:
         return hashlib.sha256(envelope.model_dump_json().encode("utf-8")).hexdigest()
 
     def evaluate(self, envelope: Envelope) -> Approval:
+        if any(pattern.search(envelope.model.model_dump_json()) for pattern in self._secret_patterns):
+            raise MistError(ErrorCode.GUARD_BLOCKED)
         if envelope.model.external:
             if envelope.model.destination not in self.allowed_destinations:
-                raise MistError(ErrorCode.GUARD_BLOCKED)
-            if any(pattern.search(envelope.model.model_dump_json()) for pattern in self._secret_patterns):
                 raise MistError(ErrorCode.GUARD_BLOCKED)
             for message in envelope.request.messages:
                 if message.sensitivity is Sensitivity.LOCAL_ONLY:
