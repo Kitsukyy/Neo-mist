@@ -159,6 +159,22 @@ class DesktopMemoryTests(unittest.TestCase):
                     count=lambda text: len(text.encode("utf-8"))), token_budget=2000)
             self.assertEqual(assembly.items[0].candidate.content, "Aurora memória corrigida")
 
+            app.set_project(None)
+            candidate = app.preferences.candidate("Prefiro respostas breves.", app.session_id, None)
+            preference = store.learn_preference(candidate)[0]
+            app.use_project("alpha")
+            memory_controls.mutate(app, preference.id, preference.revision, "correct",
+                                   text="Correção: prefiro explicações detalhadas")
+            corrected_search = memory_controls.listing(app, query="EXPLICAÇÕES")
+            corrected = next(item for item in corrected_search["items"]
+                             if item["id"] == str(preference.id))
+            self.assertEqual(corrected["revision"], 2)
+            app.use_project("beta")
+            beta_search = {item["id"] for item in
+                           memory_controls.listing(app, query="EXPLICAÇÕES")["items"]}
+            self.assertIn(str(preference.id), beta_search)
+            self.assertNotIn(str(alpha_record.id), beta_search)
+
     def test_native_mist_preference_is_searchable_inspectable_and_correctable(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory)

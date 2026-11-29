@@ -177,17 +177,19 @@
         form.append(el('label', 'Corrigir interpretação'), field, submit);
         form.addEventListener('submit', async event => {
           event.preventDefault();
-          draft = field.value;
-          if (!draft.trim() || revision == null) return;
+          const submittedDraft = field.value.trim();
+          draft = submittedDraft;
+          if (!submittedDraft || revision == null) return;
           submit.disabled = true; setError('');
           try {
             await window.MistDesktop.memory(project, 'correct', {
-              id: summary.id || record.id, revision, text: draft.trim()
+              id: summary.id || record.id, revision, text: submittedDraft
             });
             draft = ''; clearInspector(); status.textContent = 'Correção salva no NEMOS.';
             await load(true);
           } catch (exception) {
             if (exception.code === 'revision_conflict') {
+              draft = submittedDraft;
               conflict = true; renderInspector();
             } else setError(exception.message || 'Não foi possível salvar a correção.');
           } finally { submit.disabled = false; }

@@ -130,7 +130,15 @@ def listing(app,*,limit=100,offset=0,query=None):
         elif not expression:
             rows=[]
         else:
-            rows=db.execute("SELECT r.id FROM search JOIN records r ON r.id=search.id WHERE search MATCH ? AND r.scope IN ("+','.join('?' for _ in encoded)+") AND "+visibility+" ORDER BY json_extract(r.payload,'$.temporal.updated_at') DESC,r.id LIMIT ? OFFSET ?",(expression,*encoded,*visibility_args,limit+1,offset)).fetchall()
+            # Typed preference/style records are intentionally excluded from
+            # NEMOS generic recall and its FTS index; keep them searchable in
+            # the GUI using the canonical assertion while applying the same
+            # authorization predicate before paging.
+            db.create_function('mist_casefold',1,lambda value:value.casefold() if isinstance(value,str) else '')
+            terms=list(dict.fromkeys(re.findall(r'[^\W_]+',query.casefold(),re.UNICODE)))[:16]
+            application_matches=' OR '.join("(COALESCE(json_extract(r.payload,'$.application.contract'),'')=? AND mist_casefold(json_extract(r.payload,'$.assertion.content')) LIKE ?)" for _ in terms)
+            fallback_args=tuple(value for term in terms for value in (CONTRACT,'%'+term[:48]+'%'))
+            rows=db.execute("SELECT r.id FROM records r WHERE (r.id IN (SELECT id FROM search WHERE search MATCH ?) OR ("+application_matches+")) AND r.scope IN ("+','.join('?' for _ in encoded)+") AND "+visibility+" ORDER BY json_extract(r.payload,'$.temporal.updated_at') DESC,r.id LIMIT ? OFFSET ?",(expression,*fallback_args,*encoded,*visibility_args,limit+1,offset)).fetchall()
         items=[]
         for row in rows[:limit]:
             _,record,_=_read(app,row['id']);items.append(_summary(store,record))
