@@ -1,10 +1,10 @@
 # Proposta: execução real do agente na Atmosphere
 
-**Estado:** contrato de integração isolado; nenhum fluxo de ferramenta foi conectado.
+**Estado:** contrato e worker isolados; a chamada Qt ainda não está conectada.
 
 ## Base examinada
 
-**Base de código:** commit `9251e67` (Luna 2), descendente do commit-base `0336c49b9c02f838c0fe8f9ae953f26ae75bc4c9`. O worktree isolado está em `/tmp/mist-atmosphere-agent`, branch `codex/atmosphere-agent-adapter`. A árvore inclui `Orchestrator`, Tool System, Policy Gate, RunStore, `mist.desktop` e NEMOS.
+**Base de código:** commit do motor `9251e67` (Luna 2), mais commits `4373022` e `ac23954` de sessão/projeto, descendentes do commit-base `0336c49b9c02f838c0fe8f9ae953f26ae75bc4c9`. O worktree isolado está em `/tmp/mist-atmosphere-agent`, branch `codex/atmosphere-agent-adapter`. A árvore contém `Orchestrator`, Tool System, Policy Gate, RunStore, `mist.desktop` e NEMOS.
 
 **Base de comportamento auditada:** checkpoint de Terminal Experience `Terminal-Experience-1.0/workspace-te12/source` (Mist 0.6.73.dev0+te.13, 22/11/2026). Essa fonte é externa ao worktree e não tem Git; proveniência: `workspace-te12/SOURCE-MANIFEST-te13.json`, SHA-256 `50374e6f9bf27c1fc1e33f69f491942c0a7f37b344a418b1d9632cb952f114d9`. A árvore versionada de Luna 2 oferece agora o núcleo necessário para a integração. O `Engine` de `mist.desktop` ainda expõe apenas `submit`, `memory` e `cancel`, com uma resposta JSON ao fim; ele ainda não encaminha eventos ou autorizações do agente.
 
@@ -50,12 +50,18 @@ O registro agentic `Terminal-Experience-1.0/Meta-16/capturas/agentic/native-task
 
 O motor persiste operações `planned → executing → completed/not_executed/unknown`. Na recuperação, uma operação ainda `planned` vira `not_executed`; uma operação interrompida em `executing` pode virar `unknown`. O motor bloqueia replay de efeitos `completed`, `executing` ou `unknown`, e retomada não restaura permissões. A UI deve consultar run/recibo antes de oferecer qualquer nova tentativa. Cada decisão, resultado e retomada conserva o projeto capturado no início; a janela mostra esse vínculo mesmo após a troca do projeto ativo. Cancelamento é cooperativo e preserva recibos de efeitos já aplicados; a interface não deve prometer reversão.
 
-## Ligação proposta e limites desta frente
+## Worker isolado e protocolo para o host
 
-Adicionar um adaptador isolado atrás do Qt WebChannel (superfície final a combinar com Luna 1), seu próprio contêiner de atividade e testes focados. Não editar `mist.js`, `v2.js`, o bootstrap Qt, o build nem a distribuição gerada nesta etapa de contrato. O adaptador apresenta eventos do motor, devolve respostas de autorização ao Policy Gate e mantém o vínculo imutável do run; não reimplementa ferramentas, permissões, recibos ou recuperação.
+`src/mist/desktop_agent_worker.py` executa o caminho existente `Console → Orchestrator → ToolSystem → PolicyGate`. O `JsonLineChannel` usa stdin/stdout em linhas JSON: o host envia `kind/intent=agent_task` com task UUID, conversation/session UUID, chave de projeto, modelo, texto e raiz do workspace escolhida pelo host; o worker emite `started`, `progress`, `authorization_required`, `action_started`, `action_result`, `verification` e um final `completed/needs_input/failed/cancelled`. `authorization_response` repete task/session/project e `action_id`; `cancel` chama `Execution.cancel()`. O host precisa manter stdin aberto durante o run; EOF solicita cancelamento.
 
-O WebChannel Qt tem apenas resposta final; não oferece stream de eventos, autorização em ida-e-volta, inspeção de run ou recuperação. Não inventar HTTP, credenciais, origem confiável ou concessão de permissões. Luna 1 define a superfície final do Engine e seu bootstrap; esta frente fornece o adaptador da página. Luna 2 confirmou a separação tarefa/conversa; Luna 3 confirmou associação pelo projeto ativo no host. Testes de autorização, negação, cancelamento, troca de projeto, fechar/reabrir e retomada devem usar workspace sintético e recibos controlados.
+Para uma autorização, o worker mostra ferramenta, capacidade/efeitos, `call_id`, preview e recurso; a decisão passa pelo `AutonomyManager` e Policy Gate do motor com nível 0 e sem grants herdados. Não há concessão local. O run registra session, owner, project key, project binding e workspace identity no metadata canônico do Orchestrator. `agent_inspect` reabre perfil/sessão/projeto e usa `RunManager.inspect`; nunca executa nem retoma a operação. Efeito `unknown` exige revisão.
+
+O worker projeta o catálogo efetivo retornado por `ToolSystem.discover(agent_only=True)` para a janela. Nesta configuração estão registradas leitura, busca local, edição/criação/patch/exclusão de arquivos, inspeção de projeto, Git status/diff, execução/verificação Python e instalação de pacotes; não há ferramentas `browser_*` porque o desktop não habilita o registry de navegador.
+
+O Qt WebChannel atual ainda não inicia este worker: `Engine` só oferece `submit`, `memory` e `cancel` para processos de resposta única; `bridge.js` não tem stream de eventos nem decisão de autorização em ida-e-volta. A Luna 1 precisa ligar worker e adaptador ao host. Esta branch não modifica `desktop.py`, `bridge.js`, `mist.js`, `v2.js`, bootstrap nem build.
+
+Validação do componente isolado: 6 testes JS sintéticos do adaptador, 5 testes Python do protocolo/catálogo, `node --check` e `py_compile`. Eles não executam modelo real, escrita real pela janela ou build desktop integrada. `native-task.json` é evidência anterior de filesystem/runtime reais com decisões do modelo simuladas, não uma demonstração desta janela.
 
 ## Decisão solicitada
 
-Próxima etapa: combinar com Luna 1 o protocolo final de Engine/WebChannel e como ele acessará o agente existente no commit-base. A identidade do projeto é `app.project` no começo do run; UI NEMOS (lista, busca, origem, correção) é da Luna 3 e importação/grafo ficam fora deste recorte. Depois do contrato do host, implementar o componente/adaptador e testes isolados em worktree, sem editar scripts centrais compartilhados.
+Próxima etapa: Luna 1 conectar o worker e o adaptador ao Engine/WebChannel na worktree integrada e executar o aceite desktop de negar, autorizar, cancelar, reabrir e inspecionar recibos. A identidade do projeto é `app.project` antes da criação do run; UI NEMOS (lista, busca, origem, correção) é da Luna 3 e importação/grafo ficam fora desta frente.
