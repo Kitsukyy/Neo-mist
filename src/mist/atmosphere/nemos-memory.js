@@ -15,7 +15,8 @@
     .nemos-memory-editor{display:grid;gap:9px}.nemos-memory-editor textarea{width:100%;min-height:100px}.nemos-memory-conflict{display:grid;gap:8px;padding:12px;border:1px solid #b98148;border-radius:10px;background:#4b351f;color:#ffe3bb}
     .nemos-memory-error{color:#ffc4c4!important}.nemos-memory-status{min-height:1em}.nemos-memory-panel button{cursor:pointer}
   `;
-  document.head.append(style);
+  if (document.head) document.head.append(style);
+  else document.addEventListener('DOMContentLoaded', () => document.head?.append(style), {once:true});
 
   function mount(root) {
     if (!window.MistDesktop || root.querySelector('.nemos-memory-panel')) return null;
@@ -172,9 +173,8 @@
         const field = el('textarea'); field.maxLength = 2000; field.required = true;
         field.setAttribute('aria-label', 'Texto corrigido'); field.value = draft;
         field.addEventListener('input', () => { draft = field.value; });
-        const submit = el('button', 'Salvar correção'); submit.type = 'submit';
-        submit.disabled = conflict;
-        form.append(el('label', 'Corrigir interpretação'), field, submit);
+        const submit = el('button', 'Salvar correção'); submit.type = 'submit'; submit.disabled = conflict;
+        form.append(el('label', 'Corrigir memória'), field, submit);
         form.addEventListener('submit', async event => {
           event.preventDefault();
           draft = field.value;
