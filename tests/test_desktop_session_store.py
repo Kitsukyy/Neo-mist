@@ -60,6 +60,44 @@ class DesktopSessionStoreTests(unittest.TestCase):
                 foreign.metadata(str(session_id))
             app.close()
 
+    def test_project_memory_does_not_cross_two_reopened_sessions(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = create_application(audit_path=root / "audit.jsonl", memory_dir=root / "state",
+                                       identity_dir=root / "identity")
+            session_a, session_b = uuid4(), uuid4()
+            try:
+                first.projects.create("project-a", "Projeto A", "", first._source())
+                first.projects.create("project-b", "Projeto B", "", first._source())
+                store = SessionStore(first.require_memory(), owner=first.relationship.owner)
+                first.use_project("project-a")
+                first.session_id = session_a
+                first.remember("Marcador exclusivo alfa-742")
+                store.save(first, "Conversa A")
+                first.use_project("project-b")
+                first.session_id = session_b
+                first.remember("Marcador exclusivo beta-318")
+                store.save(first, "Conversa B")
+            finally:
+                first.close()
+
+            resumed = create_application(audit_path=root / "audit.jsonl", memory_dir=root / "state",
+                                         identity_dir=root / "identity")
+            try:
+                store = SessionStore(resumed.require_memory(), owner=resumed.relationship.owner)
+                store.resume(resumed, str(session_a))
+                self.assertEqual(resumed.project, "project-a")
+                self.assertEqual(resumed.memory.retrieve("alfa-742", "project-a")[0].candidate.content,
+                                 "Marcador exclusivo alfa-742")
+                self.assertEqual(resumed.memory.retrieve("beta-318", "project-a"), ())
+                store.resume(resumed, str(session_b))
+                self.assertEqual(resumed.project, "project-b")
+                self.assertEqual(resumed.memory.retrieve("beta-318", "project-b")[0].candidate.content,
+                                 "Marcador exclusivo beta-318")
+                self.assertEqual(resumed.memory.retrieve("alfa-742", "project-b"), ())
+            finally:
+                resumed.close()
+
 
 if __name__ == "__main__":
     unittest.main()

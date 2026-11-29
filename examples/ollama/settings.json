@@ -1,0 +1,25 @@
+{
+  "version": 1,
+  "autonomy_level": 0,
+  "agent_continuous": true,
+  "workspace_session_access": true,
+  "tools_enabled": false,
+  "default_mode": "AUTO",
+  "fast_model": "smollm2-local",
+  "primary_model": "smollm2-local",
+  "max_input_chars": 32000,
+  "max_context_chars": 64000,
+  "max_output_tokens": 512,
+  "local_llamacpp_port": 18080,
+  "models": [
+    {
+      "id": "smollm2-local",
+      "model_id": "smollm2:135m",
+      "provider": "ollama",
+      "external": false,
+      "destination": "ollama-local"
+    }
+  ],
+  "allowed_external_destinations": [],
+  "provider_timeout_seconds": 120
+}

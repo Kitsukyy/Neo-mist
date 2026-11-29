@@ -13,3 +13,4 @@ runtime/
 memory.lock
 .recovery-*/
 .coverage
+atmosphere/node_modules/
