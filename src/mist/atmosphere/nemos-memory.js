@@ -190,7 +190,7 @@
       debounce = setTimeout(() => load(true), 180);
     });
     window.addEventListener('mist:engine-project-change', event => {
-      const next = event.detail?.project_key || null;
+      const next = event.detail?.project_key ?? event.detail?.project ?? null;
       if (next === project) return;
       project = next; setScope(); clearInspector();
       records = []; offset = 0; more = false; list.replaceChildren();
