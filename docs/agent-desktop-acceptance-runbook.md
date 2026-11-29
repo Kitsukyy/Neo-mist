@@ -63,4 +63,10 @@ Os testes automatizados exercitam o Tool System com arquivos temporários, proce
 
 ## Capacidades fora do catálogo desktop
 
-O worker desktop projeta a lista efetiva de `ToolSystem.discover(agent_only=True)`; consulte `available_tools` no evento `started` da execução em vez de inferir capacidade pela interface. O build atual registra leitura, busca e operações de arquivo/workspace, Git status/diff, execução/verificação de tarefas Python e ferramentas de ambiente/instalação sujeitas ao Policy Gate. Navegação `browser_*` e pesquisa externa não estão habilitadas na janela; use os fluxos CLI/TUI correspondentes, sujeitos às permissões de rede do motor. A instalação de pacotes do sistema também segue seu fluxo específico no terminal.
+O worker desktop projeta `ToolSystem.discover(agent_only=True)`; consulte `available_tools` no evento `started` da execução:
+
+- Leitura/inspeção: `read_file`, `list_files`, `read_file_range`, `search_files`, `inspect_project`, `workspace_info`, `git_status`, `git_diff`, `describe_tool`, `application_status`, `runtime_status`, `verify_file`, `system_install_status`.
+- Escrita: `edit_file`, `create_file`, `create_directory`, `apply_patch`, `delete_path`.
+- Execução/ambiente/instalação: `open_python_app`, `run_command`, `verify_script`, `verify_cli`, `verify_python_project`, `python_interpreters`, `python_environment`, `python_create_environment`, `python_install_dependencies`, `python_run`, `python_install_dependencies_online`, `install_system_packages`.
+
+São 30 ferramentas nesta build. Navegação `browser_*` e pesquisa externa não estão habilitadas na janela; use os fluxos CLI/TUI correspondentes, sujeitos às permissões de rede do motor. A instalação de pacotes do sistema segue seu fluxo específico no terminal. A lista não concede permissões; o Policy Gate do motor decide cada operação.
