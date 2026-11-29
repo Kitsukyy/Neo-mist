@@ -96,6 +96,26 @@ def _search_expression(query):
     return ' OR '.join('"'+term[:48]+'"' for term in terms)
 
 
+def _listing_visibility(alias='r'):
+    """Filter same-contract preference records before paging or materializing.
+
+    Scope alone is insufficient for current-session Mist preferences stored in
+    a profile scope. Applying this SQL predicate before pagination keeps list
+    and search aligned and prevents a hidden row from aborting a visible page.
+    """
+    payload=f"json_extract({alias}.payload,'$.application.payload')"
+    contract=f"COALESCE(json_extract({alias}.payload,'$.application.contract'),'')"
+    preference_owner=f"json_extract({payload},'$.candidate.preference.owner')"
+    preference_scope=f"json_extract({payload},'$.candidate.preference.scope')"
+    relationship_owner=f"json_extract({payload},'$.candidate.relationship.owner')"
+    relationship_scope=f"json_extract({payload},'$.candidate.relationship.scope')"
+    source_session=f"json_extract({payload},'$.candidate.source.session_id')"
+    return (f"({contract}!=? OR (({preference_owner} IS NULL AND {preference_scope} IS NULL "
+        f"AND {relationship_owner} IS NULL AND {relationship_scope} IS NULL) OR "
+        f"(COALESCE({preference_owner},{relationship_owner})=? AND "
+        f"(COALESCE({preference_scope},{relationship_scope})='profile' OR {source_session}=?))))")
+
+
 @_safe
 def listing(app,*,limit=100,offset=0,query=None):
     store=_store(app)
@@ -103,12 +123,14 @@ def listing(app,*,limit=100,offset=0,query=None):
     expression=_search_expression(query)
     with store.api.storage._transaction() as db:
         scopes=_scopes(app);encoded=[store.api.storage._scope(s) for s in scopes]
+        visibility=_listing_visibility()
+        visibility_args=(CONTRACT,str(app.relationship.owner),str(app.session_id))
         if expression is None:
-            rows=db.execute("SELECT id FROM records WHERE scope IN ("+','.join('?' for _ in encoded)+") ORDER BY json_extract(payload,'$.temporal.updated_at') DESC,id LIMIT ? OFFSET ?",(*encoded,limit+1,offset)).fetchall()
+            rows=db.execute("SELECT r.id FROM records r WHERE r.scope IN ("+','.join('?' for _ in encoded)+") AND "+visibility+" ORDER BY json_extract(r.payload,'$.temporal.updated_at') DESC,r.id LIMIT ? OFFSET ?",(*encoded,*visibility_args,limit+1,offset)).fetchall()
         elif not expression:
             rows=[]
         else:
-            rows=db.execute("SELECT r.id FROM search JOIN records r ON r.id=search.id WHERE search MATCH ? AND r.scope IN ("+','.join('?' for _ in encoded)+") ORDER BY json_extract(r.payload,'$.temporal.updated_at') DESC,r.id LIMIT ? OFFSET ?",(expression,*encoded,limit+1,offset)).fetchall()
+            rows=db.execute("SELECT r.id FROM search JOIN records r ON r.id=search.id WHERE search MATCH ? AND r.scope IN ("+','.join('?' for _ in encoded)+") AND "+visibility+" ORDER BY json_extract(r.payload,'$.temporal.updated_at') DESC,r.id LIMIT ? OFFSET ?",(expression,*encoded,*visibility_args,limit+1,offset)).fetchall()
         items=[]
         for row in rows[:limit]:
             _,record,_=_read(app,row['id']);items.append(_summary(store,record))

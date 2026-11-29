@@ -159,6 +159,44 @@ class DesktopMemoryTests(unittest.TestCase):
                     count=lambda text: len(text.encode("utf-8"))), token_budget=2000)
             self.assertEqual(assembly.items[0].candidate.content, "Aurora memória corrigida")
 
+    def test_native_mist_preference_is_searchable_inspectable_and_correctable(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            app = create_application(audit_path=root / "audit", memory_dir=root / "state",
+                                     identity_dir=root / "identity", memory_backend="nemos")
+            self.addCleanup(app.close)
+            app.handle("Prefiro respostas breves.")
+            item = app.last_memory_changes[0]
+            from mist import memory_controls
+            results = memory_controls.listing(app, query="respostas breves")
+            self.assertEqual([entry["id"] for entry in results["items"]], [str(item.id)])
+            self.assertTrue(results["items"][0]["can_correct"])
+            origin = memory_controls.inspect(app, str(item.id))
+            self.assertEqual(origin["record"]["assertion"]["content"], "Prefiro respostas breves.")
+            memory_controls.mutate(app, item.id, 1, "correct",
+                                   text="Correção: prefiro explicações detalhadas.")
+            revised = memory_controls.inspect(app, str(item.id))
+            self.assertEqual(revised["record"]["revision"], 2)
+            self.assertEqual(revised["record"]["assertion"]["content"],
+                             "Correção: prefiro explicações detalhadas.")
+            self.assertEqual(memory_controls.listing(app, query="detalhadas")["items"][0]["revision"], 2)
+
+    def test_listing_hides_another_conversations_session_only_preference(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            first = create_application(audit_path=root / "audit", memory_dir=root / "state",
+                identity_dir=root / "identity", memory_backend="nemos")
+            first.handle("Nesta sessão: prefiro respostas breves")
+            self.assertEqual(len(first.last_memory_changes), 1)
+            first.close()
+
+            resumed = create_application(audit_path=root / "audit", memory_dir=root / "state",
+                identity_dir=root / "identity", memory_backend="nemos")
+            self.addCleanup(resumed.close)
+            from mist import memory_controls
+            hidden = memory_controls.listing(resumed, query="respostas breves")
+            self.assertEqual(hidden["items"], [])
+
 
 if __name__ == "__main__":
     unittest.main()
