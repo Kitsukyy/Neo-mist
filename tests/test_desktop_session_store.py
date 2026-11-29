@@ -1,0 +1,65 @@
+"""Cold desktop resume keeps the canonical project and eligible behavior state."""
+import tempfile
+import unittest
+from pathlib import Path
+from uuid import uuid4
+
+from mist.bootstrap import create_application
+from mist.sessions import SessionStore
+
+
+class DesktopSessionStoreTests(unittest.TestCase):
+    def test_cold_resume_restores_profile_project_history_and_learned_preference(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            session_id = uuid4()
+            first = create_application(audit_path=root / "audit.jsonl", memory_dir=root / "state",
+                                       identity_dir=root / "identity")
+            try:
+                first.projects.create("project-a", "Projeto A", "Escopo A", first._source())
+                first.use_project("project-a")
+                first.session_id = session_id
+                first.handle("Prefiro respostas breves")
+                store = SessionStore(first.require_memory(), owner=first.relationship.owner)
+                store.save(first, "Conversa A")
+                identity = first.relationship.owner
+                history = first.history
+            finally:
+                first.close()
+
+            resumed = create_application(audit_path=root / "audit.jsonl", memory_dir=root / "state",
+                                         identity_dir=root / "identity")
+            try:
+                store = SessionStore(resumed.require_memory(), owner=resumed.relationship.owner)
+                title, fresh = store.resume(resumed, str(session_id))
+                self.assertTrue(fresh)
+                self.assertEqual(title, "Conversa A")
+                self.assertEqual(resumed.relationship.owner, identity)
+                self.assertEqual(resumed.session_id, session_id)
+                self.assertEqual(resumed.project, "project-a")
+                self.assertEqual(resumed.history, history)
+                preferences = resumed.preferences.load(session_id, "project-a")
+                self.assertTrue(any(item.candidate.preference.dimension == "style"
+                                    and item.candidate.preference.value == "concise" for item in preferences))
+            finally:
+                resumed.close()
+
+    def test_resume_refuses_another_profile(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            app = create_application(audit_path=root / "audit.jsonl", memory_dir=root / "state",
+                                     identity_dir=root / "identity")
+            app.projects.create("project-a", "Projeto A", "", app._source())
+            app.use_project("project-a")
+            app.handle("Primeira mensagem")
+            session_id = app.session_id
+            SessionStore(app.require_memory(), owner=app.relationship.owner).save(app, "A")
+            # A different owner cannot access the persisted conversation row.
+            foreign = SessionStore(app.require_memory(), owner=str(uuid4()))
+            with self.assertRaises(Exception):
+                foreign.metadata(str(session_id))
+            app.close()
+
+
+if __name__ == "__main__":
+    unittest.main()
