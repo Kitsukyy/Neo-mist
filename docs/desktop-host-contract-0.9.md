@@ -14,10 +14,11 @@ Revisão de trabalho baseada em `0336c49b9c02f838c0fe8f9ae953f26ae75bc4c9`. O wo
 As operações são requisições `kind: "memory"` ao worker e retornam JSON pelo canal de conclusão Qt.
 
 - `list` recebe `project` e `offset`, retorna `status`, até 200 itens e `more`.
+- `search` recebe o mesmo escopo, `query` e `offset`, e pagina os registros autorizados que correspondem à busca.
 - `inspect` recebe UUID canônico do registro e retorna origem, escopo e histórico de revisões conforme autorização NEMOS.
 - `correct` recebe UUID, texto e revisão esperada. Chama `memory_controls.mutate(..., "correct")`, que faz compare-and-swap e invalida o contexto transitório depois de persistir a correção.
 
-Erro de revisão retorna `code: "revision_conflict"` e orienta recarregar. A interface deve preservar o texto digitado até a pessoa recarregar explicitamente ou tentar de novo com a revisão nova.
+Erro de revisão retorna `code: "revision_conflict"` e orienta recarregar. A interface preserva o texto digitado, bloqueia novo envio e permite recarregar explicitamente a revisão atual antes de tentar de novo.
 
 ## Chat
 

@@ -23,7 +23,7 @@ Conversas e preferências ficam no perfil da janela. A exportação em **Configu
 - Chat de texto com histórico por conversa, seleção de modelo e interrupção de resposta.
 - Organização de conversas por projeto, busca, arquivo e exportação.
 - Temas, mascote, notas e recursos de memória.
-- Com o motor NEMOS ativo, listar memórias autorizadas no perfil e projeto selecionados, buscar nessa lista, consultar origem e histórico pelo inspetor e corrigir registros compatíveis usando a revisão atual.
+- Com o motor NEMOS ativo, a aba Memórias lista e busca registros autorizados no perfil e projeto selecionados, consulta origem e versões pelo inspetor e corrige registros compatíveis usando a revisão atual.
 
 As ferramentas e os anexos da Atmosphere ainda são demonstrativos. O grafo continua limitado aos registros da interface. Importar dados antigos do HTML e integrar o grafo ao NEMOS ficam fora da versão 0.9.0.
 
