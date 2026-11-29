@@ -98,6 +98,31 @@ class DesktopSessionStoreTests(unittest.TestCase):
             finally:
                 resumed.close()
 
+    def test_nemos_preference_is_applied_by_the_motor_after_cold_resume(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            session_id = uuid4()
+            first = create_application(audit_path=root / "audit", memory_dir=root / "state",
+                identity_dir=root / "identity", memory_backend="nemos")
+            try:
+                first.session_id = session_id
+                first.handle("Prefiro respostas breves")
+                SessionStore(first.require_memory(), owner=first.relationship.owner).save(first, "Conversa curta")
+            finally:
+                first.close()
+
+            resumed = create_application(audit_path=root / "audit", memory_dir=root / "state",
+                identity_dir=root / "identity", memory_backend="nemos")
+            try:
+                store = SessionStore(resumed.require_memory(), owner=resumed.relationship.owner)
+                _, fresh = store.resume(resumed, str(session_id))
+                self.assertTrue(fresh)
+                resumed.handle("Resuma a arquitetura do projeto.")
+                self.assertEqual(resumed.last_preference_state.style.value, "concise")
+                self.assertIn("declared", resumed.last_preference_state.rules)
+            finally:
+                resumed.close()
+
 
 if __name__ == "__main__":
     unittest.main()
