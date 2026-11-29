@@ -55,7 +55,7 @@ class Engine(QObject):
 
     @pyqtSlot(str, str, str, str)
     def memory(self, key, project, operation, arguments):
-        if operation not in ("list", "inspect", "correct"):
+        if operation not in ("list", "search", "inspect", "correct"):
             self.completed.emit(key, json.dumps({"error": "Operação de memória indisponível."}))
             return
         try:
@@ -63,6 +63,19 @@ class Engine(QObject):
             payload.update({"kind": "memory", "project": project or None, "operation": operation})
         except (ValueError, AttributeError):
             self.completed.emit(key, json.dumps({"error": "Solicitação de memória inválida."}))
+            return
+        self.submit(key, json.dumps(payload, ensure_ascii=False))
+
+    @pyqtSlot(str, str, str)
+    def project(self, key, operation, arguments):
+        if operation not in ("list", "get", "open", "create"):
+            self.completed.emit(key, json.dumps({"error": "Operação de projeto indisponível."}))
+            return
+        try:
+            payload = json.loads(arguments)
+            payload.update({"kind": "project", "operation": operation})
+        except (ValueError, AttributeError):
+            self.completed.emit(key, json.dumps({"error": "Solicitação de projeto inválida."}))
             return
         self.submit(key, json.dumps(payload, ensure_ascii=False))
 
@@ -120,7 +133,8 @@ def main(argv=None):
     script.setInjectionPoint(QWebEngineScript.InjectionPoint.DocumentCreation)
     script.setRunsOnSubFrames(False)
     script.setSourceCode(bytes(library.readAll()).decode() + "\nwindow.mistDesktopCatalog=" +
-                         json.dumps(catalog) + ";\n" + (ASSETS / "bridge.js").read_text())
+                         json.dumps(catalog) + ";\n" + (ASSETS / "bridge.js").read_text() +
+                         "\n" + (ASSETS / "nemos-memory.js").read_text())
     page.scripts().insert(script)
 
     def download(request):

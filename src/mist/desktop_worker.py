@@ -100,12 +100,45 @@ def memory_operation(payload, config, state):
             offset = payload.get("offset", 0)
             return {"status": memory_controls.status(app), "offset": offset,
                     **memory_controls.listing(app, limit=200, offset=offset)}
+        if operation == "search":
+            offset = payload.get("offset", 0)
+            return {"status": memory_controls.status(app), "offset": offset,
+                    **memory_controls.listing(app, limit=200, offset=offset,
+                                              query=payload.get("query"))}
         if operation == "inspect":
             return memory_controls.inspect(app, payload.get("id"))
         if operation == "correct":
             return memory_controls.mutate(app, payload.get("id"), payload.get("revision"), "correct",
                                           text=payload.get("text"))
         raise ValueError("Operação de memória inválida.")
+    finally:
+        app.close()
+
+
+def project_summary(item):
+    return {"key": item.key, "name": item.name, "objective": item.objective,
+            "state": item.state.value, "revision": item.revision}
+
+
+def project_operation(payload, config, state):
+    """Expose the motor's canonical project catalog to the desktop adapter."""
+    app = open_app(config, state)
+    try:
+        store = app.require_projects()
+        operation = payload.get("operation")
+        if operation == "list":
+            return {"items": [project_summary(item) for item in store.list()],
+                    "active_project": app.project}
+        if operation in ("get", "open"):
+            item = store.get(payload.get("key"), active=operation == "open")
+            if operation == "open":
+                app.use_project(item.key)
+            return project_summary(item)
+        if operation == "create":
+            item = store.create(payload.get("key"), payload.get("name"),
+                                payload.get("objective", ""), app._source())
+            return project_summary(item)
+        raise ValueError("Operação de projeto inválida.")
     finally:
         app.close()
 
@@ -138,6 +171,8 @@ def main():
         payload = json.load(sys.stdin)
         if payload.get("kind") == "memory":
             result = memory_operation(payload, args.config_dir, args.state)
+        elif payload.get("kind") == "project":
+            result = project_operation(payload, args.config_dir, args.state)
         else:
             result = generate(payload, args.config_dir, args.state)
     except MistError as exc:
