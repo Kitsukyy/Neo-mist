@@ -24,7 +24,8 @@ Conversas e preferências ficam no perfil da janela. A exportação em **Configu
 - Organização de conversas por projeto, busca, arquivo e exportação.
 - Temas, mascote, notas e recursos de memória.
 - Com o motor NEMOS ativo, a aba Memórias lista e busca registros autorizados no perfil e projeto selecionados, incluindo declarações e preferências nativas da Mist; consulta origem e versões pelo inspetor e corrige registros compatíveis usando a revisão atual.
+- Tarefas explícitas do agente em projeto e pasta escolhidos: cada ferramenta pede decisão ao usuário no Policy Gate do motor e mostra ação, recurso, resultado e recibo. O catálogo disponível depende do motor; a janela não habilita navegador.
 
-As ferramentas e os anexos da Atmosphere ainda são demonstrativos. O grafo continua limitado aos registros da interface. Importar dados antigos do HTML e integrar o grafo ao NEMOS ficam fora da versão 0.9.0.
+Os anexos da Atmosphere ainda são demonstrativos. O grafo continua limitado aos registros da interface. Importar dados antigos do HTML e integrar o grafo ao NEMOS ficam fora da versão 0.9.0.
 
 [Instalação e modelos](docs/desktop.md) · [Notas da 0.9.0](docs/release-0.9.0.md) · [Contribuição](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
