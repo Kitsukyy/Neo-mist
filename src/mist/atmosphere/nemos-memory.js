@@ -1,4 +1,7 @@
 (() => {
+  // The desktop bridge injects this asset at DocumentCreation, before <head>
+  // exists. Defer DOM work without delaying the bridge itself.
+  const install = () => {
   const style = document.createElement('style');
   style.textContent = `
     .nemos-memory-panel{display:grid;gap:16px;margin:8px 0 26px;padding:20px;border:1px solid var(--border,#354153);border-radius:16px;background:var(--surface,#182230);color:var(--text,#e8edf5)}
@@ -219,4 +222,7 @@
   };
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', autoMount, {once:true});
   else autoMount();
+  };
+  if (document.head) install();
+  else document.addEventListener('DOMContentLoaded', install, {once:true});
 })();
