@@ -1,6 +1,6 @@
 # Proposta: execução real do agente na Atmosphere
 
-**Estado:** contrato e worker isolados; a chamada Qt ainda não está conectada.
+**Estado:** worker, adaptador e pipeline sintético isolados; a chamada Qt e a execução pela janela ainda não estão conectadas.
 
 ## Base examinada
 
@@ -58,9 +58,11 @@ Para uma autorização, o worker mostra ferramenta, capacidade/efeitos, `call_id
 
 O worker projeta o catálogo efetivo retornado por `ToolSystem.discover(agent_only=True)` para a janela. Nesta configuração estão registradas leitura, busca local, edição/criação/patch/exclusão de arquivos, inspeção de projeto, Git status/diff, execução/verificação Python e instalação de pacotes; não há ferramentas `browser_*` porque o desktop não habilita o registry de navegador.
 
-O Qt WebChannel atual ainda não inicia este worker: `Engine` só oferece `submit`, `memory` e `cancel` para processos de resposta única; `bridge.js` não tem stream de eventos nem decisão de autorização em ida-e-volta. A Luna 1 precisa ligar worker e adaptador ao host. Esta branch não modifica `desktop.py`, `bridge.js`, `mist.js`, `v2.js`, bootstrap nem build.
+O Qt WebChannel atual ainda não inicia este worker: `Engine` só oferece `submit`, `memory` e `cancel` para processos de resposta única; `bridge.js` não tem stream de eventos nem decisão de autorização em ida-e-volta. Contrato sugerido para o host (nomes ilustrativos, a confirmar pela Luna 1): `agentStart(payload)`, sinal `agentEvent(json)`, `agentRespond(payload)`, `agentCancel(payload)` e `agentInspect(payload)`. `agentStart` cria o worker mantendo stdin aberto e devolve o run/contexto capturado; eventos são entregues enquanto o processo segue; decisão e cancelamento escrevem JSONL no mesmo stdin. `agentInspect` abre uma consulta separada do recibo, sem chamar `dispatch` nem reproduzir ações. A adaptação final deve preservar estes dados e validar bindings antes de encaminhar respostas/eventos. Esta branch não modifica `desktop.py`, `bridge.js`, `mist.js`, `v2.js`, bootstrap nem build.
 
-Validação do componente isolado: 6 testes JS sintéticos do adaptador, 5 testes Python do protocolo/catálogo, `node --check` e `py_compile`. Eles não executam modelo real, escrita real pela janela ou build desktop integrada. `native-task.json` é evidência anterior de filesystem/runtime reais com decisões do modelo simuladas, não uma demonstração desta janela.
+Validação do componente isolado: seis casos JS do adaptador; 12 testes Python distribuídos entre protocolo, validação de vínculos, edição autorizada/negada, sessões e memória; `node --check`, `py_compile` e `git diff --check`. O teste de edição chama o Tool System real em arquivos sintéticos: a negativa deixa bytes iguais, e a aprovação grava `HELLO`, retorna diff e registra auditoria bloqueada/aprovada/concluída. A decisão humana e o modelo não são reais nessa simulação de teste. Isso ainda não é execução pela janela, nem valida modelo real ou build desktop integrada. `native-task.json` é evidência anterior de filesystem/runtime reais com decisões do modelo simuladas, não uma demonstração desta janela.
+
+Commits isolados desta frente: `0162a43` worker/protocolo JSONL, `1d469ae` teste de autorização e edição verificável, `59d9557` validação de contexto ao inspecionar recibos após reabertura.
 
 ## Decisão solicitada
 
