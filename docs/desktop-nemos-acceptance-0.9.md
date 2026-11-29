@@ -47,7 +47,15 @@ No wheel executado durante a revisão:
 - `node atmosphere/tests/nemos-memory-dom.cjs`: aprovado. `python atmosphere/scripts/build.py --check`: aprovado.
 - `npm test --prefix atmosphere`: aprovado. O teste DOM de perfil legado verifica que nota manual e trecho guardado continuam visíveis no HTML e que **Cópia completa → Baixar backup** preserva as chaves originais de notas, trechos e conversas.
 
-Os textos de resposta do perfil de aceitação usam `FakeModel`; não são prova de qualidade de inferência. O estado de conversa/memória, escopos, origem e revisão são registros reais do motor NEMOS, criados somente no perfil sintético descartável.
+Os textos de resposta do perfil de aceitação usam `FakeModel`; não são prova de qualidade de inferência. O estado de conversa/memória, escopos, origem e revisão são registros reais do motor NEMOS, criados somente no perfil sintético descartável. Conforme o requisito atualizado para as quatro frentes, aceite de cenários que dependam de inferência requer modelo real de provedor autorizado; esta evidência simulada não pode ser promovida a esse aceite.
+
+## Estado do aceite com modelo real
+
+| Modelo | Provedor | Cenário | Resultado |
+| --- | --- | --- | --- |
+| Nenhum configurado/disponível | Nenhum autorizado detectado | Turno posterior usando a memória corrigida de A, com isolamento de B | **Bloqueado**: nesta execução não havia credenciais de provedor no ambiente nem executável Ollama instalado. O `FakeModel` confirma apenas a mecânica local do fluxo; não valida inferência real. |
+
+Quando um provedor autorizado estiver disponível, repetir o cenário com o perfil sintético e registrar nome/versão do modelo, provedor, cenário exato e resultado. Não enviar dados reais do usuário para essa verificação.
 
 ## Dados antigos do HTML
 
