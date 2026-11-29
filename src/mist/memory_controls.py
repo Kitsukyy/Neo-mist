@@ -4,6 +4,7 @@ One canonical store. No model loading, network request or fabricated MemoryItem.
 """
 from datetime import datetime,timedelta,timezone
 import json,sqlite3
+import re
 from uuid import UUID,uuid4
 from nemos import (Assertion,DeleteCommand,EpistemicState,Evidence,InvalidateCommand,
     MemoryRecord,Origin,ReadQuery,Revision,RevisionCommand,Scope,Source)
@@ -88,13 +89,26 @@ def _summary(store,record):
         'sources':[e.source.model_dump(mode='json') for e in record.evidence[:2]]}
 
 
+def _search_expression(query):
+    if query is None:return None
+    if type(query) is not str or len(query)>320:raise ValueError('query')
+    terms=list(dict.fromkeys(re.findall(r'[^\W_]+',query.casefold(),re.UNICODE)))[:16]
+    return ' OR '.join('"'+term[:48]+'"' for term in terms)
+
+
 @_safe
-def listing(app,*,limit=100,offset=0):
+def listing(app,*,limit=100,offset=0,query=None):
     store=_store(app)
     if type(limit) is not int or not 1<=limit<=200 or type(offset) is not int or not 0<=offset<=100000:raise ValueError('page')
+    expression=_search_expression(query)
     with store.api.storage._transaction() as db:
         scopes=_scopes(app);encoded=[store.api.storage._scope(s) for s in scopes]
-        rows=db.execute("SELECT id FROM records WHERE scope IN ("+','.join('?' for _ in encoded)+") AND COALESCE(json_extract(payload,'$.application.contract'),'')!=? ORDER BY json_extract(payload,'$.temporal.updated_at') DESC,id LIMIT ? OFFSET ?",(*encoded,CONTRACT,limit+1,offset)).fetchall()
+        if expression is None:
+            rows=db.execute("SELECT id FROM records WHERE scope IN ("+','.join('?' for _ in encoded)+") AND COALESCE(json_extract(payload,'$.application.contract'),'')!=? ORDER BY json_extract(payload,'$.temporal.updated_at') DESC,id LIMIT ? OFFSET ?",(*encoded,CONTRACT,limit+1,offset)).fetchall()
+        elif not expression:
+            rows=[]
+        else:
+            rows=db.execute("SELECT r.id FROM search JOIN records r ON r.id=search.id WHERE search MATCH ? AND r.scope IN ("+','.join('?' for _ in encoded)+") AND COALESCE(json_extract(r.payload,'$.application.contract'),'')!=? ORDER BY json_extract(r.payload,'$.temporal.updated_at') DESC,r.id LIMIT ? OFFSET ?",(expression,*encoded,CONTRACT,limit+1,offset)).fetchall()
         items=[]
         for row in rows[:limit]:
             _,record,_=_read(app,row['id']);items.append(_summary(store,record))
