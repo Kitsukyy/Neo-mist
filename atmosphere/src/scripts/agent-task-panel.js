@@ -1,7 +1,8 @@
 "use strict";
 
 /** Minimal isolated desktop component for explicit agent-task execution. */
-function mountAgentTaskPanel({ document, container, adapter, getContext, chooseWorkspace }) {
+function mountAgentTaskPanel({ document, container, adapter, getContext, chooseWorkspace,
+  storage = globalThis.localStorage, autoRecover = true }) {
   if (!document?.createElement || !container?.appendChild || !adapter ||
       typeof getContext !== "function" || typeof chooseWorkspace !== "function") {
     throw new TypeError("document, container, adapter and host context callbacks are required");
@@ -27,6 +28,13 @@ function mountAgentTaskPanel({ document, container, adapter, getContext, chooseW
   let active = null;
   let pinnedContext = null;
 
+  function persistBinding() {
+    if (!storage || !active?.run_id || !pinnedContext?.profile_id || !pinnedContext?.project_binding ||
+        !pinnedContext?.workspace_sha256) return;
+    const binding = { ...pinnedContext, ...active };
+    try { storage.setItem("mist.agent.run.v1", JSON.stringify(binding)); } catch { /* storage is optional */ }
+  }
+
   start.addEventListener("click", async () => {
     if (active) return;
     const text = prompt.value.trim();
@@ -40,7 +48,7 @@ function mountAgentTaskPanel({ document, container, adapter, getContext, chooseW
           !context.selected_model || !workspace) {
         throw new Error("Abra uma conversa de projeto e escolha a pasta de trabalho pelo seletor do desktop.");
       }
-      pinnedContext = Object.freeze({ ...context, workspace_root: workspace });
+      pinnedContext = { ...context, workspace_root: workspace };
       const taskId = crypto.randomUUID();
       active = { task_id: taskId, run_id: null, project_id: pinnedContext.project_id };
       cancel.disabled = false;
@@ -52,8 +60,11 @@ function mountAgentTaskPanel({ document, container, adapter, getContext, chooseW
         project_id: pinnedContext.project_id, selected_model: pinnedContext.selected_model,
         task_text: text, workspace_root: workspace,
       }, (event) => onEvent(event));
-      active.run_id = task.run_id || active.run_id;
-      status.textContent = `Execução ${active.run_id || "iniciada"} · projeto ${active.project_id}`;
+      if (active) {
+        active.run_id = task.run_id || active.run_id;
+        persistBinding();
+        status.textContent = `Execução ${active.run_id || "iniciada"} · projeto ${active.project_id}`;
+      }
     } catch (error) {
       active = null;
       pinnedContext = null;
@@ -74,6 +85,10 @@ function mountAgentTaskPanel({ document, container, adapter, getContext, chooseW
   function onEvent(event) {
     if (!active || event.task_id !== active.task_id || event.project_id !== active.project_id) return;
     if (event.run_id) active.run_id = event.run_id;
+    for (const field of ["profile_id", "project_binding", "workspace_root", "workspace_sha256"]) {
+      if (event[field] !== undefined) pinnedContext[field] = event[field];
+    }
+    persistBinding();
     if (event.type === "authorization_required") {
       status.textContent = `Autorização necessária · ${event.tool} · projeto ${active.project_id}`;
       const item = document.createElement("li");
@@ -126,7 +141,7 @@ function mountAgentTaskPanel({ document, container, adapter, getContext, chooseW
     actions.appendChild(item);
   }
 
-  return {
+  const controller = {
     element: root,
     getActiveTask: () => active ? { ...active, project_id: pinnedContext?.project_id || active.project_id } : null,
     handleEvent: onEvent,
@@ -143,8 +158,25 @@ function mountAgentTaskPanel({ document, container, adapter, getContext, chooseW
       });
       return result;
     },
-    destroy: () => root.remove(),
+    async recoverLast() {
+      if (!storage) return null;
+      let binding;
+      try { binding = JSON.parse(storage.getItem("mist.agent.run.v1") || "null"); }
+      catch { binding = null; }
+      if (!binding?.run_id || !binding?.project_id || !binding?.session_id || !binding?.profile_id ||
+          !binding?.project_binding || !binding?.workspace_root || !binding?.workspace_sha256) return null;
+      return controller.recover(binding.run_id, binding);
+    },
+    async destroy() {
+      const cancellation = active ? adapter.cancel(active.task_id) : Promise.resolve();
+      root.remove();
+      return cancellation;
+    },
   };
+  if (autoRecover && storage) setTimeout(() => controller.recoverLast().catch((error) => {
+    status.textContent = error.message || "Não foi possível consultar a execução anterior.";
+  }), 0);
+  return controller;
 }
 
 function node(document, tag, text) {
