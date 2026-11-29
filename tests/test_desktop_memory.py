@@ -1,8 +1,16 @@
 """Desktop adapter forwards NEMOS operations with the selected project and revision."""
 import unittest
+from datetime import datetime, timezone
+from pathlib import Path
+import tempfile
 from unittest.mock import patch
+from uuid import uuid4
 
 from mist import desktop_worker
+from mist.bootstrap import create_application
+from mist.errors import ErrorCode, MistError
+from nemos import (Assertion, CreateCommand, EpistemicState, Evidence, MemoryKind,
+                   MemoryRecord, Origin, Scope, Sensitivity, Source, Temporal)
 
 
 class App:
@@ -57,6 +65,70 @@ class DesktopMemoryTests(unittest.TestCase):
         mutate.assert_called_once_with(app, record_id, 7, "correct", text="Prefer respostas curtas.")
         self.assertEqual(result["id"], record_id)
         self.assertTrue(app.closed)
+
+    def test_search_forwards_query_and_same_project_scope(self):
+        app = App()
+        with patch.object(desktop_worker, "open_app", return_value=app), \
+             patch.object(desktop_worker, "select_project", side_effect=lambda target, project: setattr(target, "project", project)), \
+             patch("mist.memory_controls.status", return_value={"backend": "nemos"}), \
+             patch("mist.memory_controls.listing", return_value={"items": [], "more": True}) as listing:
+            result = desktop_worker.memory_operation({
+                "operation": "search", "project": "project-a", "offset": 200,
+                "query": "prioridade alta"}, None, None)
+        listing.assert_called_once_with(app, limit=200, offset=200, query="prioridade alta")
+        self.assertEqual(app.project, "project-a")
+        self.assertTrue(result["more"])
+        self.assertTrue(app.closed)
+
+    def test_native_search_uses_authorized_global_and_active_project_records(self):
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            app = create_application(audit_path=root / "audit", memory_dir=root / "state",
+                                     memory_backend="nemos")
+            self.addCleanup(app.close)
+            app.require_projects().create("alpha", "Alpha", "", app._source())
+            app.require_projects().create("beta", "Beta", "", app._source())
+            store = app.require_memory()
+
+            def add(content, project=None):
+                scope = store.bridge.scope(project)
+                grant = store.bridge.grant(scope)
+                identifier, evidence_id = uuid4(), uuid4()
+                at = datetime.now(timezone.utc)
+                evidence = Evidence(id=evidence_id, scope=scope, observed_at=at,
+                    source=Source(origin=Origin.USER,
+                        reference="mist-research-selection:synthetic/" + str(identifier)))
+                record = MemoryRecord(schema_version=2, namespace=store.api.storage.namespace,
+                    id=identifier, revision=1, scope=scope, kind=MemoryKind.SEMANTIC,
+                    sensitivity=Sensitivity.LOCAL_ONLY,
+                    assertion=Assertion(content=content, state=EpistemicState.INFERRED,
+                        evidence_ids=(evidence_id,)),
+                    temporal=Temporal(recorded_at=at, updated_at=at), evidence=(evidence,),
+                    primary_evidence_id=evidence_id)
+                store.api.storage.create(CreateCommand(record=record, grant=grant))
+                return record
+
+            global_record = add("Aurora global prioridade")
+            alpha_record = add("Aurora alpha prioridade", "alpha")
+            beta_record = add("Aurora beta prioridade", "beta")
+            from mist import memory_controls
+            app.use_project("alpha")
+            visible = memory_controls.listing(app, limit=1, offset=0, query="prioridade")
+            self.assertTrue(visible["more"])
+            visible_ids = {item["id"] for item in visible["items"]}
+            visible_ids.update(item["id"] for item in memory_controls.listing(
+                app, limit=1, offset=1, query="prioridade")["items"])
+            self.assertEqual(visible_ids, {str(global_record.id), str(alpha_record.id)})
+            self.assertNotIn(str(beta_record.id), visible_ids)
+
+            inspected = memory_controls.inspect(app, str(alpha_record.id))
+            self.assertEqual(inspected["summary"]["scope"]["project"],
+                             str(store.bridge.scope("alpha").project))
+            memory_controls.mutate(app, alpha_record.id, 1, "correct", text="Aurora alpha revisada")
+            self.assertEqual(memory_controls.listing(app, query="revisada")["items"][0]["revision"], 2)
+            with self.assertRaises(MistError) as raised:
+                memory_controls.mutate(app, alpha_record.id, 1, "correct", text="rascunho obsoleto")
+            self.assertEqual(raised.exception.code, ErrorCode.TOOL_CONFLICT)
 
 
 if __name__ == "__main__":
