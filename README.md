@@ -28,3 +28,5 @@ Conversas e preferências ficam no perfil da janela. A exportação em **Configu
 As ferramentas e os anexos da Atmosphere ainda são demonstrativos. O grafo continua limitado aos registros da interface. Importar dados antigos do HTML e integrar o grafo ao NEMOS ficam fora da versão 0.9.0.
 
 [Instalação e modelos](docs/desktop.md) · [Notas da 0.9.0](docs/release-0.9.0.md) · [Contribuição](CONTRIBUTING.md) · [Apache 2.0](LICENSE)
+
+Contrato e roteiro de aceitação NEMOS desktop: [IDs, escopo e revisão](docs/desktop-host-contract-0.9.md) · [teste do wheel instalado e recuperação do HTML](docs/desktop-nemos-acceptance-0.9.md)

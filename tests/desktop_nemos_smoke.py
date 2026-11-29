@@ -57,6 +57,9 @@ def smoke_stage(stage, data_home, config):
                 memory_backend="nemos")
             try:
                 print("NEMOS UI seeding preference", flush=True)
+                if fixture:
+                    from uuid import UUID
+                    app.session_id = UUID(fixture["conversation_id"])
                 app.handle("Prefiro respostas breves.")
                 if fixture:
                     if str(app.relationship.owner) != fixture["owner"]:
@@ -66,29 +69,17 @@ def smoke_stage(stage, data_home, config):
                 else:
                     app.projects.create(project_a, "Projeto A", "Dados exclusivos A", app._source())
                     app.projects.create(project_b, "Projeto B", "Dados exclusivos B", app._source())
-                from datetime import datetime, timezone
-                from uuid import uuid4
-                from nemos import (Assertion, CreateCommand, EpistemicState, Evidence, MemoryKind,
-                    MemoryRecord, Origin, Sensitivity, Source, Temporal)
+                from uuid import UUID, uuid4
                 store = app.require_memory()
+                from mist.memory_types import MemoryCandidate, MemorySource, now
                 for project, text in ((project_a, "Segredo de projeto exclusivo PINE-611"),
                                       (project_b, "Segredo de projeto exclusivo MAPLE-274")):
-                    scope = store.bridge.scope(project)
-                    record_id, evidence_id = uuid4(), uuid4()
-                    at = datetime.now(timezone.utc)
-                    evidence = Evidence(id=evidence_id, scope=scope, observed_at=at,
-                        source=Source(origin=Origin.USER,
-                            reference=("conversation:" + fixture["conversation_id"]
-                                if fixture and project == project_a else
-                                "mist-acceptance-fixture:" + str(record_id))))
-                    record = MemoryRecord(schema_version=2, namespace=store.api.storage.namespace,
-                        id=record_id, revision=1, scope=scope, kind=MemoryKind.SEMANTIC,
-                        sensitivity=Sensitivity.LOCAL_ONLY,
-                        assertion=Assertion(content=text, state=EpistemicState.INFERRED,
-                            evidence_ids=(evidence_id,)), temporal=Temporal(recorded_at=at,
-                            updated_at=at), evidence=(evidence,), primary_evidence_id=evidence_id)
-                    store.api.storage.create(CreateCommand(record=record,
-                        grant=store.bridge.grant(scope)))
+                    source = MemorySource(origin="user",
+                        session_id=UUID(fixture["conversation_id"]) if fixture and project == project_a else uuid4(),
+                        message_id=uuid4(), timestamp=now())
+                    record = store.remember(MemoryCandidate(content=text, source=source, project=project))
+                    if fixture and project == project_a:
+                        fixture["project_memory_id"] = str(record.id)
                 if fixture:
                     from mist import memory_controls
                     fixture["memory_id"] = str(app.last_memory_changes[0].id)
@@ -227,6 +218,30 @@ def smoke_stage(stage, data_home, config):
                 """)
                 advance("wait-project-a-inspector")
             elif current == "wait-project-a-inspector" and "PINE-611" in snapshot["inspector"]:
+                if fixture and ("session:" + fixture["conversation_id"]) not in snapshot["inspector"]:
+                    failure.append("A origem da memória A não aponta para a conversa A.")
+                    QApplication.quit()
+                    return
+                if fixture:
+                    command(view, """
+                      (()=>{const card=[...document.querySelectorAll('.nemos-memory-card')]
+                        .find(node=>node.textContent.includes('PINE-611'));
+                        [...(card?.querySelectorAll('button')||[])].find(button=>button.textContent==='Corrigir')?.click();})()
+                    """)
+                    advance("wait-project-a-editor")
+                else:
+                    command(view, "window.MistDesktop.activateProject(" + json.dumps(
+                        {"id": project_b, "name": "Projeto B", "description": "Dados exclusivos B"}) + ")")
+                    advance("wait-project-b")
+            elif current == "wait-project-a-editor" and snapshot["editor"]:
+                command(view, """
+                  (()=>{const field=document.querySelector('.nemos-memory-editor textarea');
+                    field.value='Correção: contexto exclusivo A PINE-611 revisado';
+                    field.dispatchEvent(new Event('input',{bubbles:true}));
+                    document.querySelector('.nemos-memory-editor').requestSubmit();})()
+                """)
+                advance("wait-project-a-corrected")
+            elif current == "wait-project-a-corrected" and "Correção: contexto exclusivo A PINE-611 revisado" in snapshot["list"] and "Revisão 2" in snapshot["list"]:
                 command(view, "window.MistDesktop.activateProject(" + json.dumps(
                     {"id": project_b, "name": "Projeto B", "description": "Dados exclusivos B"}) + ")")
                 advance("wait-project-b")
@@ -291,6 +306,24 @@ def smoke_stage(stage, data_home, config):
                 selection.selected and selection.value == "concise", app.last_preference_state
             assert app.last_identity_decision.style.value == "concise" and \
                 app.last_identity_decision.style_source == "preference", app.last_identity_decision
+            inspected_project = memory_controls.inspect(app, fixture["project_memory_id"])
+            assert inspected_project["record"]["revision"] == 2 and \
+                inspected_project["record"]["assertion"]["content"] == \
+                    "Correção: contexto exclusivo A PINE-611 revisado", inspected_project
+            assert inspected_project["record"]["scope"]["project"] == \
+                str(app.require_memory().bridge.scope(project_a).project), inspected_project
+            original = next(item for item in inspected_project["history"]
+                            if item["record"]["revision"] == 1)
+            assert fixture["conversation_id"] in original["record"]["evidence"][0]["source"]["reference"], original
+            app.use_project(project_a)
+            app.handle("Qual é o contexto do projeto A PINE-611 revisado?", Sensitivity.LOCAL_ONLY)
+            assembly = app.last_memory_assembly.text if app.last_memory_assembly else ""
+            assert "Correção: contexto exclusivo A PINE-611 revisado" in assembly and \
+                "Segredo de projeto exclusivo PINE-611" not in assembly, assembly
+            app.use_project(project_b)
+            app.handle("Qual é o contexto do projeto A PINE-611 revisado?", Sensitivity.LOCAL_ONLY)
+            other_project_assembly = app.last_memory_assembly.text if app.last_memory_assembly else ""
+            assert "PINE-611" not in other_project_assembly, other_project_assembly
         finally:
             app.close()
 

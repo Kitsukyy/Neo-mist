@@ -19,7 +19,7 @@ async function create(width=1440,saved={},failWrites=false,withPopovers=false,bl
  w.HTMLElement.prototype.animate=function(){return {cancel(){},finished:Promise.resolve(),play(){}}};
  w.HTMLElement.prototype.setPointerCapture=function(){};w.HTMLElement.prototype.releasePointerCapture=function(){};w.HTMLElement.prototype.hasPointerCapture=()=>false;
  w.HTMLDialogElement.prototype.showModal=function(){this.open=true;this.dispatchEvent(new w.Event('toggle'))};w.HTMLDialogElement.prototype.close=function(){this.open=false;this.dispatchEvent(new w.Event('close'))};
- w.URL.createObjectURL=()=> 'blob:test';w.URL.revokeObjectURL=()=>{};w.CSS={escape:value=>value};
+ const downloads=[];w.URL.createObjectURL=blob=>{downloads.push(blob);return 'blob:test'};w.URL.revokeObjectURL=()=>{};w.CSS={escape:value=>value};
  w.localStorage.setItem('mist-workspace-v3',JSON.stringify(fixture));w.localStorage.setItem('mist-workspace-preferences-v3',JSON.stringify({theme:'dark',blur:22,motion:false}));
  for(const [k,v]of Object.entries(saved))w.localStorage.setItem(k,v);
  if(failWrites)w.Storage.prototype.setItem=function(){throw new Error('QuotaExceededError')};
@@ -29,9 +29,35 @@ async function create(width=1440,saved={},failWrites=false,withPopovers=false,bl
  const micro=async()=>{await Promise.resolve();await Promise.resolve()};
  async function flush(){await micro();for(let turn=0;turn<3;turn++){const todo=[...frames.values()];frames.clear();for(const fn of todo)fn(now);await micro()}if(errors.length)throw errors[0]}
  async function tick(ms){const end=now+ms;for(let n=0;n<1000;n++){const entry=[...timers].filter(([,v])=>v.at<=end).sort((a,b)=>a[1].at-b[1].at)[0];if(!entry)break;timers.delete(entry[0]);now=entry[1].at;entry[1].fn();await micro()}now=end;await flush()}
- await flush();return {dom,w,$:s=>w.document.querySelector(s),$$:s=>[...w.document.querySelectorAll(s)],tick,flush,errors};
+ await flush();return {dom,w,$:s=>w.document.querySelector(s),$$:s=>[...w.document.querySelectorAll(s)],tick,flush,errors,downloads};
 }
 (async()=>{
+ const legacyNote={id:'legacy-note-7',text:'Nota manual antiga recuperável',category:'idea',createdAt:1794090000000};
+ const legacySnippet={conversationId:'one',messageIndex:0,question:'Pergunta antiga',answer:'Trecho guardado antigo',savedAt:1794090001000};
+ const legacySavedTurns={[JSON.stringify(['one',0,'Pergunta antiga'])]:legacySnippet};
+ const legacy=await create(1440,{
+  'mist-atmosphere-v2-notes':JSON.stringify([legacyNote]),
+  'mist-saved-turns-v1':JSON.stringify(legacySavedTurns)
+ });
+ legacy.$('[data-nav="memory"]').click();await legacy.flush();
+ assert.ok(legacy.$('.view[data-view="memory"]').textContent.includes(legacyNote.text));
+ assert.ok(legacy.$('.view[data-view="memory"]').textContent.includes(legacySnippet.answer));
+ legacy.$('[data-nav="settings"]').click();
+ legacy.$('[data-category-route="settings"][data-category="data"]').click();await legacy.flush();
+ assert.ok(legacy.$('#v2ExportAll'));
+ let downloadedName=null;legacy.w.HTMLAnchorElement.prototype.click=function(){downloadedName=this.download};
+ legacy.$('#v2ExportAll').click();
+ const blob=legacy.downloads.at(-1),blobSymbol=Object.getOwnPropertySymbols(blob).find(symbol=>symbol.description==='impl');
+ const backup=JSON.parse(blob[blobSymbol]._buffer.toString());
+ assert.equal(downloadedName,'mist-atmosphere-v2-backup.json');
+ assert.deepEqual(JSON.parse(backup.records['mist-atmosphere-v2-notes']),[legacyNote]);
+ assert.deepEqual(JSON.parse(backup.records['mist-saved-turns-v1']),legacySavedTurns);
+ assert.equal(JSON.parse(backup.records['mist-workspace-v3']).chats.length,2);
+ assert.equal(legacy.w.localStorage.getItem('mist-atmosphere-v2-notes'),JSON.stringify([legacyNote]));
+ assert.equal(legacy.w.localStorage.getItem('mist-saved-turns-v1'),JSON.stringify(legacySavedTurns));
+ legacy.dom.window.close();
+ console.log('PASS legacy HTML profile: manual notes and saved snippets remain visible and export in the complete backup.');
+
  const app=await create(),{w,$,$$}=app;
  assert.equal(w.document.documentElement.dataset.mistReady,'v2');assert.deepEqual($$('.rail [data-nav]').map(button=>button.dataset.nav),['chat','projects','memory','gallery','settings']);assert.equal($('#navMoreToggle'),null);assert.equal($('#navOverflowMenu'),null);assert.equal($('.mist-chat-header').nextElementSibling,$('#chatScroll'));assert.equal($('.mist-chat-header-glass').textContent,'');assert.ok(!$('.mist-chat-header-glass').contains($('.mist-chat-title')));assert.equal($('#chatProjectContext'),null);
  assert.equal(JSON.parse(w.localStorage.getItem('mist-workspace-v3')).chats.length,2);
