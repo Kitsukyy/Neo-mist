@@ -65,11 +65,11 @@ def generate_session(payload, app):
     from mist.sessions import SessionStore
 
     conversation_id = str(UUID(str(payload["conversation_id"])))
+    app.session_id = UUID(conversation_id)
     project = select_project(app, payload.get("project"))
     session_store = SessionStore(app.require_memory(), owner=app.relationship.owner)
     metadata = session_store.metadata(conversation_id)
     if metadata is None:
-        app.session_id = UUID(conversation_id)
         session_store.save(app, str(payload.get("title") or "Nova conversa")[:100])
     else:
         if metadata["project"] != project:
