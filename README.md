@@ -1,8 +1,8 @@
 # Mist
 
-A Mist é uma assistente pessoal com interface desktop e motor conversacional local. A Atmosphere reúne conversas, projetos, rascunhos e temas em uma janela. A candidata **0.9.0** traz o chat da interface para o motor Python.
+A Mist é uma assistente pessoal com interface desktop e motor conversacional. A Atmosphere reúne conversas, projetos, rascunhos e temas em uma janela. A candidata **0.9.0** integra o chat e os projetos ao motor Python, com suporte ao NVIDIA NIM quando explicitamente habilitado.
 
-![Janela da Atmosphere no Linux](docs/assets/atmosphere.png)
+![Janela da Atmosphere no Linux](docs/images/atmosphere-0.9.0.png)
 
 ## Abrir no Linux
 
@@ -14,7 +14,7 @@ python3 -m venv .venv
 .venv/bin/mist-desktop
 ```
 
-A primeira abertura usa o **FakeModel**, um simulador identificado nas respostas. Ele permite conferir a instalação sem baixar pesos. Para conversar com um modelo de linguagem, inicie o provedor local e informe sua configuração com `mist-desktop --config-dir PASTA`. O seletor mostra os modelos dessa configuração. Com Ollama e o modelo de exemplo instalados, use `.venv/bin/mist-desktop --config-dir examples/ollama`.
+A primeira abertura pode usar o **FakeModel**, um simulador identificado nas respostas. Para usar NVIDIA NIM, configure a credencial privada em `~/.config/neo-mist/.env`, escolha uma configuração NVIDIA e inicie `.venv/bin/mist-desktop --config-dir examples/nvidia --allow-external`. Sem `--allow-external`, mensagens ficam bloqueadas para modelos remotos. A Mist não lê a chave de arquivos `.env` arbitrários nem envia a chave à interface web.
 
 Conversas e preferências ficam no perfil da janela. A exportação em **Configurações → Dados** salva uma cópia. Uma conversa aberta anteriormente no navegador continua vinculada ao perfil daquele navegador.
 

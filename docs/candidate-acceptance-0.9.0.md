@@ -1,31 +1,28 @@
 # Aceite da candidata Mist 0.9.0
 
-Esta rodada usou a instalação do wheel fora do checkout, perfil e arquivos sintéticos em `/tmp`, e o modelo local real Qwen3 1.7B via llama.cpp. A referência integrada de código usada para gerar o wheel foi `96bb9769963b789141ae71fe53102961c482e002`. O wheel foi `neo_mist-0.9.0-py3-none-any.whl`, SHA-256 `b6e1b97e2800042adb9b688d2dc13580389bb958d7d7ea72f759a44ef5497920`.
+Validação feita com o wheel `neo_mist-0.9.0-py3-none-any.whl` instalado fora do checkout em `/tmp/mist090-final-venv-exact`. Provedor: NVIDIA NIM (`nvidia/nemotron-3.5-lightning-30b-a3b`), chave lida pelo próprio aplicativo do arquivo privado `~/.config/neo-mist/.env`. As respostas testadas indicaram `simulated=false`. Todo conteúdo enviado ao provedor foi sintético. Nenhum modelo de inferência local foi iniciado nesta rodada.
 
-## Resultados locais
+## Percursos
 
 | Percurso | Resultado | Evidência |
 |---|---|---|
-| Chat real e troca/retomada de conversa | Passou | Qwen3 1.7B (`llamacpp`, `qwen3:1.7b`, `simulated=false`); três respostas na janela Qt; duas sessões isoladas, retorno à conversa A e histórico persistido (4 e 2 mensagens). |
-| Retomada de projeto | Passou | Projeto `resume-project`, mesma conversa e mesmo perfil em três invocações separadas do worker instalado; Qwen3 recuperou `ORBIT-741` nos turnos posteriores. |
-| NEMOS: lista, busca, origem e correção | Passou | Janela Qt instalada; preferência sintética corrigida da revisão 1 para 2, origem consultada, projeto A/B isolados e reabertura do perfil preservou a revisão 2. |
-| Revisão corrigida em turno posterior | Passou com ressalva | Turno real posterior pelo motor instalado selecionou o registro NEMOS revisão 2; diagnóstico `style_source=preference`, estilo `concise`, `simulated=false`. A resposta textual foi genérica; o critério foi a revisão selecionada pelo motor, não a qualidade da redação. |
-| Tarefa do agente com autorização | **Falhou; candidata mantida** | Qwen3 1.7B (`llamacpp`, `qwen3:1.7b`). No run `7fbc3551-fb92-4af5-9c46-58492206dfa6`, `read_file`, edição autorizada e `verify_file` tiveram recibos `succeeded`; o arquivo sintético terminou em `status=green\n`, SHA-256 `4530a10289dd623e3890615761c7b5d0be0a653069315b975db00fa8d5fcbef4`, e o relatório marcou `verification=verified`. Em seguida o modelo repetiu `edit_file`; a operação foi recusada sem efeito e o run terminou `stalled` (`repeated_tool_schema_error`), não `completed`. |
+| Conversa na janela desktop | **Passou** | Três respostas reais NIM; duas conversas permaneceram isoladas, a conversa A foi reaberta e o histórico do motor persistiu. Modelo retornado: `nvidia/nemotron-3.5-lightning-30b-a3b`. |
+| Retomada de projeto | **Passou** | Três processos CLI separados, mesma sessão, perfil e projeto `resume-project`; o NIM recuperou `ORBIT-741` nas duas retomadas. |
+| Memória NEMOS | **Passou no contrato do motor; interface Qt não revalidada nesta rodada** | Lista, busca, origem `user` e correção persistida foram consultadas no store NEMOS do wheel instalado. A revisão corrigida foi escolhida no turno seguinte com consentimento de compartilhamento limitado ao perfil de teste sintético. O smoke visual da janela abortou na inicialização do Qt (`SIGABRT`) sob pressão de memória do host; não chegou a abrir a tela. |
+| Tarefa do agente com autorização | **Falhou; candidata mantida** | Com Lightning real, `read_file` foi autorizado, mas a rodada pediu `share_context`; a primeira tentativa foi negada pelo roteiro e terminou `needs_input`. Na repetição, o roteiro permitia compartilhar apenas o arquivo sintético, mas o NIM devolveu resposta inválida (`INVALID_RESPONSE`) antes de qualquer outra autorização ou edição. Um teste separado com `nvidia/nemotron-3-super-120b-a12b` terminou `PROVIDER_UNAVAILABLE`. Nenhuma repetição alterou arquivo do usuário. |
 
-### Reprodução da falha do agente
+## Opt-in NVIDIA
 
-Com `acceptance.txt` contendo `status=blue\n`, configuração local `provider=llamacpp`, `model_id=qwen3:1.7b`, contexto 16384 e saída 512 tokens, a instrução permite somente `read_file`, `edit_file` e `verify_file`. Autorizações foram enviadas pela ponte Qt apenas para `acceptance.txt`. Os três recibos previstos foram bem-sucedidos e o digest foi verificado; o Qwen solicitou uma segunda edição com argumentos inválidos após a verificação, e o motor encerrou como `stalled`. Não se considera a tarefa concluída.
+O desktop aceita provedor NVIDIA somente quando iniciado explicitamente com `--allow-external`. Sem essa opção, a configuração externa é recusada. A chave não é passada à Atmosphere. O teste usou apenas perfis e arquivos sintéticos em `/tmp`.
 
-Uma tentativa anterior, run `a9bed6d3-df98-4cb2-80aa-c3c268aeb07b`, não alterou o arquivo e também terminou `stalled` após chamadas repetidas e inválidas a `run_command`.
+## Escopo e validação
 
-## Escopo da candidata
+- Desktop: conversa, sessões/projetos e revisão NEMOS. O caminho de recuperação conserva o perfil e o projeto ativos.
+- CLI/TUI: continuam disponíveis pelo motor; a retomada de projeto acima foi exercitada pela CLI instalada.
+- Prévia identificada: controles demonstrativos da Atmosphere continuam identificados como prévia.
+- Adiados: importação de conversas HTML legadas e grafo NEMOS.
+- Verificado localmente: conversa, retomada de projeto, consultas/correção NEMOS no motor, tentativa autorizada do agente, instalação fora do checkout e wheel.
+- CI remota: verificar o workflow para o commit integrado exato; CI não executa inferência NIM.
+- Pendências desta candidata: conclusão do agente como `completed`, smoke visual NEMOS em host com memória disponível e verificação da primeira abertura sem provedor, exportação e controles demonstrativos.
 
-- Desktop: chat local, sessões de conversa, projetos e revisão de memórias NEMOS com lista, busca, origem e correção.
-- CLI/TUI: permanecem disponíveis conforme o motor e as configurações locais.
-- Prévia identificada: recursos demonstrativos da Atmosphere continuam identificados pela interface.
-- Adiados: importação de dados do HTML legado e grafo conectado ao NEMOS.
-- Limitação bloqueadora: o agente pode aplicar e verificar a ação autorizada, mas o modelo testado repetiu uma ferramenta e não concluiu o run. Esta candidata não está pronta para tag/publicação.
-
-## CI e publicação
-
-Este documento registra validação local. A CI remota deve ser reportada apenas para o SHA exato desta revisão integrada; o workflow não executa inferência nem usa `FakeModel`. A tag final e a publicação aguardam aprovação do usuário.
+Não criar a tag nem publicar `v0.9.0` enquanto um percurso obrigatório falhar ou permanecer sem verificação.

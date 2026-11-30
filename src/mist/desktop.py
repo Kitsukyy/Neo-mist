@@ -21,10 +21,11 @@ ASSETS = Path(__file__).with_name("atmosphere")
 class Engine(QObject):
     completed = pyqtSignal(str, str)
 
-    def __init__(self, config, state):
+    def __init__(self, config, state, allow_external=False):
         super().__init__()
         self.config = config
         self.state = state
+        self.allow_external = allow_external
         self.jobs = {}
 
     @pyqtSlot(str, str)
@@ -50,6 +51,8 @@ class Engine(QObject):
         args = ["-m", "mist.desktop_worker", "--state", str(self.state)]
         if self.config:
             args.extend(["--config-dir", str(self.config)])
+        if self.allow_external:
+            args.append("--allow-external")
         process.start(sys.executable, args)
         process.write(payload.encode())
         process.closeWriteChannel()
@@ -103,20 +106,22 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Mist Atmosphere desktop")
     parser.add_argument("--version", action="version", version=__version__)
     parser.add_argument("--config-dir", type=Path, help="Pasta de configuração do motor local")
+    parser.add_argument("--allow-external", action="store_true",
+                        help="Permitir que mensagens classificadas como externas sejam enviadas ao provedor configurado")
     args = parser.parse_args(argv)
     app = QApplication([sys.argv[0]])
     app.setApplicationName("Mist Atmosphere")
     app.setWindowIcon(QIcon(str(ASSETS / "logo.png")))
     try:
         settings, _, _ = load_config(args.config_dir)
-        if any(model.external for model in settings.models):
-            raise ValueError("Escolha uma configuração com modelos locais.")
+        if any(model.external for model in settings.models) and not args.allow_external:
+            raise ValueError("Esta configuração usa um provedor externo. Reabra com --allow-external para autorizar o envio de mensagens classificadas como externas.")
     except Exception as exc:
         QMessageBox.critical(None, "Configuração da Mist", str(exc))
         return 2
     state = Path(QStandardPaths.writableLocation(QStandardPaths.StandardLocation.AppLocalDataLocation))
-    engine = Engine(args.config_dir, state)
-    agent_engine = AgentTaskEngine(state, args.config_dir)
+    engine = Engine(args.config_dir, state, args.allow_external)
+    agent_engine = AgentTaskEngine(state, args.config_dir, allow_external=args.allow_external)
     profile = QWebEngineProfile("Atmosphere", app)
     view = QWebEngineView()
     page = Page(profile, view)

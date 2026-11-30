@@ -209,10 +209,10 @@ def _observer(channel, execution, session_id, project_id):
     return observe
 
 
-def run_task(payload, config, state, *, input_stream=None, output_stream=None):
+def run_task(payload, config, state, *, input_stream=None, output_stream=None, allow_external=False):
     """Run a real agent task with explicit per-action approval over JSONL."""
     task_id, conversation_id, project_id, root = _validate_start(payload)
-    app = open_app(config, Path(state))
+    app = open_app(config, Path(state), allow_external)
     execution = Execution()
     channel = JsonLineChannel(task_id, execution, input_stream=input_stream, output_stream=output_stream)
     console = None
@@ -315,7 +315,7 @@ def run_task(payload, config, state, *, input_stream=None, output_stream=None):
             app.close()
 
 
-def inspect_run(payload, config, state, *, output_stream=None):
+def inspect_run(payload, config, state, *, output_stream=None, allow_external=False):
     """Read a durable run and its receipts; this mode never resumes or retries."""
     task_id = str(UUID(str(payload.get("task_id"))))
     conversation_id = str(UUID(str(payload.get("conversation_id"))))
@@ -332,7 +332,7 @@ def inspect_run(payload, config, state, *, output_stream=None):
     if not isinstance(expected_workspace, str) or len(expected_workspace) != 64:
         raise ValueError("Workspace binding required for inspection")
     root = Path(payload.get("workspace_root", "")).expanduser().resolve(strict=True)
-    app = open_app(config, Path(state))
+    app = open_app(config, Path(state), allow_external)
     owns_store = False
     store = None
     try:
@@ -386,6 +386,7 @@ def main(argv=None):
     parser = argparse.ArgumentParser(description="Interactive local Mist agent worker")
     parser.add_argument("--config-dir", type=Path)
     parser.add_argument("--state", type=Path, required=True)
+    parser.add_argument("--allow-external", action="store_true")
     args = parser.parse_args(argv)
     try:
         raw = sys.stdin.readline()
@@ -393,8 +394,8 @@ def main(argv=None):
             raise ValueError("Invalid initial request")
         payload = json.loads(raw)
         if payload.get("kind") == "agent_inspect":
-            return inspect_run(payload, args.config_dir, args.state)
-        return run_task(payload, args.config_dir, args.state)
+            return inspect_run(payload, args.config_dir, args.state, allow_external=args.allow_external)
+        return run_task(payload, args.config_dir, args.state, allow_external=args.allow_external)
     except BaseException as exc:
         print(json.dumps({"type": "failed", "error": {"code": "invalid_request",
                     "message": str(exc)[:1000] or "Invalid request"}}, ensure_ascii=True), flush=True)

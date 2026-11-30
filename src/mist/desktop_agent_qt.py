@@ -17,13 +17,15 @@ class AgentTaskEngine(QObject):
     agentEvent = pyqtSignal(str)
 
     def __init__(self, state, config=None, parent=None, *, python=sys.executable,
-                 module="mist.desktop_agent_worker", max_workers=3, env=None, choose_workspace=None):
+                 module="mist.desktop_agent_worker", max_workers=3, env=None, choose_workspace=None,
+                 allow_external=False):
         super().__init__(parent)
         self.state = Path(state)
         self.config = Path(config) if config else None
         self.python = python
         self.module = module
         self.max_workers = max_workers
+        self.allow_external = allow_external
         self.env = dict(env) if env is not None else None
         self._choose_workspace = choose_workspace or (lambda: QFileDialog.getExistingDirectory(
             None, "Escolher pasta de trabalho para a tarefa", str(Path.home())))
@@ -37,6 +39,8 @@ class AgentTaskEngine(QObject):
         args = ["-m", self.module, "--state", str(self.state)]
         if self.config:
             args.extend(["--config-dir", str(self.config)])
+        if self.allow_external:
+            args.append("--allow-external")
         return args
 
     @staticmethod

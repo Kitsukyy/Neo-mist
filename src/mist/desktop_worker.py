@@ -9,9 +9,9 @@ from mist.errors import ErrorCode, MistError
 from mist.schemas import ConversationMessage, Role, Sensitivity
 
 
-def open_app(config, state):
+def open_app(config, state, allow_external=False):
     return create_application(config, state / "audit.jsonl", memory_dir=state / "memory",
-                              identity_dir=state / "identity")
+                              identity_dir=state / "identity", allow_external=allow_external)
 
 
 def select_project(app, value):
@@ -37,11 +37,11 @@ def select_project(app, value):
     return project
 
 
-def generate(payload, config, state):
-    app = open_app(config, state)
+def generate(payload, config, state, allow_external=False):
+    app = open_app(config, state, allow_external)
     try:
         if "conversation_id" in payload:
-            return generate_session(payload, app)
+            return generate_session(payload, app, allow_external)
         messages = payload["messages"]
         if not isinstance(messages, list) or not messages or messages[-1]["role"] != "user":
             raise ValueError("Envie uma mensagem para iniciar.")
@@ -50,17 +50,17 @@ def generate(payload, config, state):
             if item["role"] not in ("user", "assistant"):
                 raise ValueError("Histórico de conversa inválido.")
             history.append(ConversationMessage(role=Role(item["role"]), content=item["text"],
-                                               sensitivity=Sensitivity.LOCAL_ONLY))
+                                               sensitivity=Sensitivity.EXTERNAL_ALLOWED if allow_external else Sensitivity.LOCAL_ONLY))
         app._history = history
         if payload["model"] != "auto":
             app.set_model(payload["model"])
-        answer = app.handle(messages[-1]["text"], Sensitivity.LOCAL_ONLY)
+        answer = app.handle(messages[-1]["text"], Sensitivity.EXTERNAL_ALLOWED if allow_external else Sensitivity.LOCAL_ONLY)
         return {"text": answer.text, "simulated": answer.simulated, "model": answer.model}
     finally:
         app.close()
 
 
-def generate_session(payload, app):
+def generate_session(payload, app, allow_external=False):
     from uuid import UUID
     from mist.sessions import SessionStore
 
@@ -80,18 +80,18 @@ def generate_session(payload, app):
     text = payload.get("text")
     if not isinstance(text, str) or not text.strip() or len(text) > app.settings.max_input_chars:
         raise MistError(ErrorCode.INVALID_INPUT)
-    answer = app.handle(text, Sensitivity.LOCAL_ONLY)
+    answer = app.handle(text, Sensitivity.EXTERNAL_ALLOWED if allow_external else Sensitivity.LOCAL_ONLY)
     session_store.save(app, str(payload.get("title") or text[:100])[:100])
     return {"text": answer.text, "simulated": answer.simulated, "model": answer.model,
             "conversation_id": conversation_id, "project": app.project,
             "profile": str(app.relationship.owner)}
 
 
-def memory_operation(payload, config, state):
+def memory_operation(payload, config, state, allow_external=False):
     """Read or correct one owner-authorized NEMOS record for the active project."""
     operation = payload.get("operation")
     project = payload.get("project")
-    app = open_app(config, state)
+    app = open_app(config, state, allow_external)
     try:
         if project is not None:
             select_project(app, project)
@@ -120,9 +120,9 @@ def project_summary(item):
             "state": item.state.value, "revision": item.revision}
 
 
-def project_operation(payload, config, state):
+def project_operation(payload, config, state, allow_external=False):
     """Expose the motor's canonical project catalog to the desktop adapter."""
-    app = open_app(config, state)
+    app = open_app(config, state, allow_external)
     try:
         store = app.require_projects()
         operation = payload.get("operation")
@@ -166,15 +166,16 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config-dir", type=Path)
     parser.add_argument("--state", type=Path, required=True)
+    parser.add_argument("--allow-external", action="store_true")
     args = parser.parse_args()
     try:
         payload = json.load(sys.stdin)
         if payload.get("kind") == "memory":
-            result = memory_operation(payload, args.config_dir, args.state)
+            result = memory_operation(payload, args.config_dir, args.state, args.allow_external)
         elif payload.get("kind") == "project":
-            result = project_operation(payload, args.config_dir, args.state)
+            result = project_operation(payload, args.config_dir, args.state, args.allow_external)
         else:
-            result = generate(payload, args.config_dir, args.state)
+            result = generate(payload, args.config_dir, args.state, args.allow_external)
     except MistError as exc:
         result = error_result(exc)
     except Exception:
