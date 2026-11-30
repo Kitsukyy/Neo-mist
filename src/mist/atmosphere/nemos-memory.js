@@ -200,15 +200,30 @@
       clearTimeout(debounce); query = search.value.trim(); clearInspector();
       debounce = setTimeout(() => load(true), 180);
     });
+    const memoryView = root.closest('[data-view="memory"]');
+    const isVisible = () => !memoryView || memoryView.classList.contains('active');
+    let refreshOnOpen = true;
+    function refreshVisible() {
+      if (!refreshOnOpen || !isVisible()) return;
+      refreshOnOpen = false;
+      load(true);
+    }
+    if (memoryView) {
+      new MutationObserver(refreshVisible).observe(memoryView, {
+        attributes: true, attributeFilter: ['class']
+      });
+    }
     window.addEventListener('mist:engine-project-change', event => {
       const next = event.detail?.project_key ?? event.detail?.project ?? null;
       if (next === project) return;
       project = next; setScope(); clearInspector();
       records = []; offset = 0; more = false; list.replaceChildren();
       requestSerial++; status.textContent = 'O projeto mudou. Atualizando o escopo…';
-      load(true);
+      refreshOnOpen = true;
+      refreshVisible();
     });
-    setScope(); load(true);
+    setScope();
+    refreshVisible();
     return {setProject(key) {
       if (typeof window.MistDesktop.setActiveProject === 'function') window.MistDesktop.setActiveProject(key);
     }, reload: () => load(true)};

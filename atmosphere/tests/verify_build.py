@@ -38,7 +38,7 @@ parsed = Structure()
 parsed.feed(html)
 assert len(parsed.ids) == len(set(parsed.ids)), 'Duplicate HTML ID'
 assert not set(parsed.refs) - set(parsed.ids), 'Missing SVG symbols'
-assert parsed.scripts == 3 and parsed.styles == 2
+assert parsed.scripts == 6 and parsed.styles == 3
 records = json.loads((PROJECT / 'assets/runtime/manifest.json').read_text())
 for record in records:
     path = PROJECT / record['file']

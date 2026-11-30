@@ -33,7 +33,7 @@ SNAPSHOT = r"""
 
 def smoke_stage(stage, data_home, config):
     state_path = []
-    phase = ["open-memory" if stage == "edit" else "wait-reopen"]
+    phase = ["open-memory" if stage == "edit" else "open-reopened-memory"]
     phase_started = [time.monotonic()]
     last_reported = [None]
     snapshots = [0]
@@ -41,7 +41,7 @@ def smoke_stage(stage, data_home, config):
     original_init = desktop.Engine.__init__
     run = QApplication.exec
 
-    def seed_and_init(engine, config_dir, state):
+    def seed_and_init(engine, config_dir, state, allow_external=False):
         state_path[:] = [Path(state)]
         print(f"NEMOS UI engine start stage={stage} state={state}", flush=True)
         if stage == "edit" and not (Path(state) / "memory" / "nemos.sqlite3").exists():
@@ -51,7 +51,7 @@ def smoke_stage(stage, data_home, config):
                 memory_backend="nemos")
             try:
                 print("NEMOS UI seeding preference", flush=True)
-                app.handle("Prefiro respostas breves.")
+                app.remember("Prefiro respostas breves.")
                 print("NEMOS UI seeding projects", flush=True)
                 app.projects.create("project-a", "Projeto A", "Dados exclusivos A", app._source())
                 app.projects.create("project-b", "Projeto B", "Dados exclusivos B", app._source())
@@ -62,7 +62,7 @@ def smoke_stage(stage, data_home, config):
                 print("NEMOS UI seed complete", flush=True)
             finally:
                 app.close()
-        original_init(engine, config_dir, state)
+        original_init(engine, config_dir, state, allow_external)
 
     def read_snapshot(view, callback):
         view.page().runJavaScript(SNAPSHOT, callback)
@@ -165,6 +165,9 @@ def smoke_stage(stage, data_home, config):
                     return
                 advance("passed")
                 QApplication.quit()
+            elif current == "open-reopened-memory":
+                command(view, "document.querySelector('[data-nav=memory]').click()")
+                advance("wait-reopen")
             elif current == "wait-reopen" and "Correção: prefiro respostas breves" in snapshot["list"] and "Revisão 2" in snapshot["list"]:
                 advance("passed")
                 QApplication.quit()

@@ -7920,6 +7920,15 @@ const trayItems=$('#mistQuickTrayItems');
 const trayGroups=Array.from(trayItems.children);
 const toolLevelNames=['Básico','Intermediário','Avançado'];
 const composerModeButtons=$$('.mist-tray-center [data-tool]');
+if(window.MistDesktop){
+ for(const button of trayItems.querySelectorAll('[data-tool], #planningToggle, #goalToggle')){
+  const label=button.getAttribute('aria-label');
+  button.setAttribute('aria-label',label+' (prévia)');
+  button.title='Prévia do compositor. O chat envia apenas texto.';
+  const caption=button.querySelector('.mist-tray-label');
+  if(caption)caption.textContent+=' (prévia)';
+ }
+}
 const levelMenus=new Map();
 for(const trigger of composerModeButtons.filter(button=>button.hasAttribute('aria-controls'))){
  const panel=$('#toolLevelTemplate').content.firstElementChild.cloneNode(true);

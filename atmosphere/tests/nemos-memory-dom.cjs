@@ -56,6 +56,12 @@ const button = label => [...window.document.querySelectorAll('button')].find(nod
   await pause(0);
   const panel=window.document.querySelector('.nemos-memory-panel');
   assert.ok(panel,'NEMOS panel mounted');
+  const memoryView=window.document.querySelector('[data-view="memory"]');
+  assert.equal(calls.length,0,'closed panel does not acquire the memory store');
+  window.MistDesktop.setActiveProject('alpha'); await pause(0);
+  assert.equal(calls.length,0,'project change leaves the worker idle while memories are closed');
+  memoryView.classList.add('active'); await pause(0);
+  assert.equal(calls[0].project,'alpha');
   assert.ok(panel.textContent.includes('Há mais registros'));
   assert.ok(window.document.querySelector('.v2-memory-library').hidden);
   assert.ok(window.document.querySelector('[data-sidebar="memory"]').hidden);
