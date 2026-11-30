@@ -1,10 +1,10 @@
 # Aceite do agente desktop 0.9.0
 
-Este roteiro verifica a build instalada em um workspace descartável. O aceite registrado neste host usou Ollama local com Qwen3 1.7B e Qwen3 4B; pesos, runtime, perfil e arquivos ficaram em `/tmp`. O usuário autorizou explicitamente esse download. Para repetir em outro host, não baixe pesos sem autorização; configure apenas um provider local autorizado e mantenha `provider: ollama`, `external: false`, `destination: ollama-local` e `tool_protocol: mist_json`. Não use configuração NVIDIA: o desktop aceita apenas modelos locais.
+Este roteiro verifica a build integrada em um workspace descartável. O aceite registrado usou Ollama local com Qwen3 1.7B e Qwen3 4B; runtime, pesos, estado XDG, perfil e arquivos temporários estavam sob `/tmp` e foram removidos ao fim da sessão. O usuário autorizou o download local. Para repetir, configure um provider local autorizado com `provider: ollama`, `external: false`, `destination: ollama-local` e `tool_protocol: mist_json`.
 
 ## Preparação
 
-Instale a build integrada conforme o README e confirme que o checkout/pacote inclui o commit `fd9c6cb` ou posterior. O wheel testado com a correção para descrições de autorização está em `/tmp/mist-real-agent/wheels/neo_mist-0.9.0-py3-none-any.whl` (SHA-256 `25a3cd3c4c1596f70fb034b6bfe64dd2cea8f704550c4a5d9138ebabfe882d5e`); instalado em `/tmp/mist-agent-wheel-verified`, ele foi usado para abrir a janela e executar as tarefas reais descritas abaixo. Crie diretório temporário para estado, configuração e arquivo sintético. Copie os três arquivos de `examples/ollama` para uma pasta de configuração temporária e ajuste `model_id` para um alias Ollama local já instalado.
+Use o checkout integrado `integration/mist090-agent-project-binding` (ou posterior) e instale conforme o README. O wheel e a configuração usados no ensaio anterior eram temporários e não estão mais disponíveis; os dados registrados abaixo preservam os IDs, recibos e hashes observados. Crie diretório temporário para estado, configuração e arquivo sintético. Copie os três arquivos de `examples/ollama` para uma pasta de configuração temporária e ajuste `model_id` para um alias Ollama local já instalado.
 
 ```sh
 RUN_DIR="$(mktemp -d)"
@@ -72,6 +72,8 @@ Em worker separado no mesmo modelo, run `0782940e-9e43-4e51-aad8-f43adcf582eb` o
 Teste real de fechamento: run `9e377da1-f164-404d-b32e-65ee608d385b` foi fechado pela janela Qt enquanto aguardava autorização para ler `close.txt`. O motor registrou `cancelled`; call `b621db9f-2d8b-4ce8-91cb-1594808583b7` ficou `not_executed`/`effect_state=none`. Reabrir a janela com o mesmo perfil recuperou o binding original e exibiu `automatic_replay=false`, `resume_decision=inspect_only`; o arquivo não foi alterado nem relido. Runs adicionais interrompidos durante autorização tiveram o mesmo resultado seguro. O cancelamento pelo botão é coberto nos testes QProcess determinísticos; não foi clicado manualmente nessa sessão.
 
 Capturas automatizadas da janela instalada: `/tmp/mist-agent-ui/agent-window-result.png` e `/tmp/mist-agent-ui/agent-window-reopened-inspection.png`. Estes ensaios usam modelo/provedor real e ferramenta/política/RunStore reais; cliques foram automatizados pela interface Qt/DOM e não são uma sessão manual. A troca de contexto A→B durante a autorização foi coberta por `agent-task-panel.test.cjs`: a solicitação inicial, a autorização e a inspeção continuam vinculadas ao projeto A. Essa parte foi validada no componente do painel, sem inferência; o ensaio de troca durante uma execução com modelo real na janela ainda não foi concluído.
+
+Esses caminhos de captura e harnesses eram temporários e já não estão disponíveis. Uma tentativa posterior de trocar de projeto com Qwen3 1.7B na janela usou o projeto `switch-project-a`, run `ee122773-47e0-43f1-9373-f3de954d988c`: o modelo enviou `read_file` sem `path` duas vezes; o motor registrou `invalid_arguments`, `not_executed`, e encerrou `stalled` (`repeated_tool_schema_error`) antes de pedir autorização. `switch.txt` continuou `project A data\n` (SHA-256 `f36a7f631d7464ebbd10dea6b16cab8dfae209b814fea8b1e3365d48974d86c7`). Portanto, a troca A→B continua demonstrada pelo teste automatizado do painel/adaptador, enquanto o ensaio de inferência real não alcançou a troca nem a autorização.
 
 ## Capacidades fora do catálogo desktop
 

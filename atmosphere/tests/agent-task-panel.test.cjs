@@ -50,6 +50,11 @@ test("panel asks before editing, keeps the captured project, and inspects withou
     tool:"edit_file",capability:"write",effects:"workspace",resource:"hello.txt",safe_summary:"READY → HELLO"});
   const allow=panel.element.find("allow");
   assert.ok(allow);
+  const status=panel.element.children.find(child=>child.attributes.role==="status");
+  assert.match(status.textContent,/projeto project-A/);
+  const actionList=panel.element.children.find(child=>child.tagName==="ol");
+  const projectLine=actionList.children[0].children.find(child=>child.tagName==="p"&&child.textContent.startsWith("Projeto associado:"));
+  assert.equal(projectLine.textContent,"Projeto associado: project-A");
   await allow.click();
   assert.deepEqual(calls.find(row=>row[0]==="respond"),["respond",taskId,"call-1","allow"]);
   adapter.onEvent({type:"completed",task_id:taskId,project_id:"project-A",run_id:"run-1",report:{state:"completed"}});
