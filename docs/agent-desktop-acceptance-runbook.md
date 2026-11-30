@@ -75,6 +75,16 @@ Capturas automatizadas da janela instalada: `/tmp/mist-agent-ui/agent-window-res
 
 Esses caminhos de captura e harnesses eram temporários e já não estão disponíveis. Uma tentativa posterior de trocar de projeto com Qwen3 1.7B na janela usou o projeto `switch-project-a`, run `ee122773-47e0-43f1-9373-f3de954d988c`: o modelo enviou `read_file` sem `path` duas vezes; o motor registrou `invalid_arguments`, `not_executed`, e encerrou `stalled` (`repeated_tool_schema_error`) antes de pedir autorização. `switch.txt` continuou `project A data\n` (SHA-256 `f36a7f631d7464ebbd10dea6b16cab8dfae209b814fea8b1e3365d48974d86c7`). Portanto, a troca A→B continua demonstrada pelo teste automatizado do painel/adaptador, enquanto o ensaio de inferência real não alcançou a troca nem a autorização.
 
+## Ensaio real adicional (29/11/2026)
+
+No checkout integrado, Qwen3 1.7B via llama.cpp local executou uma tarefa real na janela Qt em workspace sintético. Run `4669dc2e-c0a7-49f6-a70c-6dd8f5cbb38c`, projeto `switch-project-a`: o usuário autorizou `read_file` e `edit_file`; o recibo do `edit_file` `4b31e1f3-0869-46bb-9158-22cb3907a83f` foi `succeeded`, `effect_state=applied`, diff `status=blue` → `status=green`, SHA-256 `4530a10289dd623e3890615761c7b5d0be0a653069315b975db00fa8d5fcbef4`. O arquivo fora da interface contém `status=green\n`. Depois do sucesso, o Qwen repetiu a edição com digest novo e `old=status=blue`; o motor corretamente recusou as tentativas seguintes como conflito, `not_executed`. A execução foi cancelada após ciclos repetidos (`state=cancelled`); não é conclusão limpa do modelo.
+
+Reabrir a janela com o mesmo estado, conversa e projeto mostrou `Estado consultado: cancelled · switch-project-a`, `automatic_replay=false`, `resume_decision=inspect_only` e o recibo aplicado junto aos conflitos posteriores. Nenhuma ferramenta foi reaplicada. Captura temporária: `/tmp/mist-agent-real/agent-window-reopened-inspection.png`.
+
+Também foram feitos ensaios controlados do worker real com Qwen3 4B Q4_K_M local. Run `8a17a791-1700-4789-b531-10b164c008ca` foi marcado `completed` pelo modelo sem chamar ferramenta; a resposta inventou conteúdo e contradisse `report.txt` (`project=beta`, `revision=12`), portanto não é evidência de leitura concluída. Run `3f1e3212-6ada-4c09-b9fd-5c9f7b4edc3d` chamou `read_file` corretamente e recebeu recibo `succeeded` após uma autorização simulada pelo controlador do ensaio; em seguida repetiu a leitura, que foi negada pelo controlador, e terminou `needs_input`. Esses ensaios usaram modelo e ToolSystem reais, mas a decisão humana foi simulada no protocolo do worker, fora da janela.
+
+Conclusão dos modelos testados: ferramentas, autorização, efeitos e recibos funcionam; nenhum dos dois modelos locais produziu uma conclusão limpa e confiável após cumprir a tarefa. Mantenha essa limitação distinta da validação automatizada do adaptador e dos resultados reais aplicados. Não considere uma resposta `completed` sem chamada e recibo da ferramenta como prova de leitura.
+
 ## Capacidades fora do catálogo desktop
 
 O worker desktop projeta `ToolSystem.discover(agent_only=True)`; consulte `available_tools` no evento `started` da execução:
