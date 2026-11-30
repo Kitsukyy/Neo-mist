@@ -19,6 +19,7 @@ local = ["tokenizers==0.22.1"]
 [project.scripts]
 mist = "mist.cli:main"
 mist-desktop = "mist.desktop:main"
+mist-nvidia-setup = "mist.nvidia_setup:main"
 mist-ui = "mist.ui:main"
 mist-tui = "mist.tui:main"
 mist-browser = "mist.browser.cli:main"
@@ -33,4 +34,4 @@ include = ["mist", "mist.*", "nemos"]
 namespaces = false
 
 [tool.setuptools.package-data]
-mist = ["defaults/*.json", "web/*", "atmosphere/*"]
+mist = ["defaults/*.json", "defaults/nvidia/*.json", "web/*", "atmosphere/*"]

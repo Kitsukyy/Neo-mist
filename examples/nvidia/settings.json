@@ -3,13 +3,13 @@
   "autonomy_level": 0,
   "tools_enabled": false,
   "default_mode": "PRIMARY",
-  "fast_model": "nvidia-primary",
-  "primary_model": "nvidia-primary",
+  "fast_model": "nvidia-lightning",
+  "primary_model": "nvidia-lightning",
   "max_input_chars": 8000,
   "max_context_chars": 16000,
   "models": [
     {
-      "id": "nvidia-primary",
+      "id": "nvidia-lightning",
       "provider": "nvidia",
       "model_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
       "external": true,

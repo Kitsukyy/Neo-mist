@@ -14,7 +14,7 @@ python3 -m venv .venv
 .venv/bin/mist-desktop
 ```
 
-A primeira abertura pode usar o **FakeModel**, um simulador identificado nas respostas. Para usar NVIDIA NIM, configure a credencial privada em `~/.config/neo-mist/.env`, escolha uma configuração NVIDIA e inicie `.venv/bin/mist-desktop --config-dir examples/nvidia --allow-external`. Sem `--allow-external`, mensagens ficam bloqueadas para modelos remotos. A Mist não lê a chave de arquivos `.env` arbitrários nem envia a chave à interface web.
+A primeira abertura pode usar o **FakeModel**, um simulador identificado nas respostas. Para configurar NVIDIA NIM a partir do pacote instalado, mantenha a credencial privada em `~/.config/neo-mist/.env` e execute `mist-nvidia-setup`. O comando cria um perfil NVIDIA separado em `~/.config/neo-mist-nvidia`, sem substituir configurações existentes. Depois inicie `mist-desktop --config-dir ~/.config/neo-mist-nvidia --allow-external` e escolha `nvidia-lightning` no seletor. Sem `--allow-external`, mensagens ficam bloqueadas para modelos remotos. A Mist não lê a chave de arquivos `.env` arbitrários nem envia a chave à interface web.
 
 Conversas e preferências ficam no perfil da janela. A exportação em **Configurações → Dados** salva uma cópia. Uma conversa aberta anteriormente no navegador continua vinculada ao perfil daquele navegador.
 

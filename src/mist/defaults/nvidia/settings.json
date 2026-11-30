@@ -1,0 +1,27 @@
+{
+  "version": 1,
+  "autonomy_level": 0,
+  "tools_enabled": false,
+  "default_mode": "PRIMARY",
+  "fast_model": "nvidia-lightning",
+  "primary_model": "nvidia-lightning",
+  "max_input_chars": 8000,
+  "max_context_chars": 16000,
+  "models": [
+    {
+      "id": "nvidia-lightning",
+      "provider": "nvidia",
+      "model_id": "nvidia/nemotron-3.5-lightning-30b-a3b",
+      "external": true,
+      "destination": "nvidia-integrate",
+      "enable_thinking": false,
+      "structured_output": "json_object",
+      "tool_protocol": "mist_json",
+      "max_output_tokens": 2048,
+      "context_tokens": 32768
+    }
+  ],
+  "allowed_external_destinations": ["nvidia-integrate"],
+  "max_output_tokens": 2048,
+  "provider_timeout_seconds": 120.0
+}

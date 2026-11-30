@@ -1,15 +1,15 @@
 # Aceite da candidata Mist 0.9.0
 
-Validação feita com o wheel `neo_mist-0.9.0-py3-none-any.whl` instalado fora do checkout em `/tmp/mist090-final-venv-exact`. Provedor: NVIDIA NIM (`nvidia/nemotron-3.5-lightning-30b-a3b`), chave lida pelo próprio aplicativo do arquivo privado `~/.config/neo-mist/.env`. As respostas testadas indicaram `simulated=false`. Todo conteúdo enviado ao provedor foi sintético. Nenhum modelo de inferência local foi iniciado nesta rodada.
+O wheel original foi instalado fora do checkout; SHA-256 `810ccdf72d980a7aef0c813031391dc4df25d40ceb25a0a53e230fae1e3a9672`, versão `0.9.0`. A chave foi lida pelo loader da Mist em `~/.config/neo-mist/.env`, sem ser exibida nem copiada. Todo conteúdo enviado foi sintético e as inferências aprovadas indicaram `simulated=false`. Nenhum modelo local foi iniciado.
 
 ## Percursos
 
 | Percurso | Resultado | Evidência |
 |---|---|---|
-| Conversa na janela desktop | **Passou** | Três respostas reais NIM; duas conversas permaneceram isoladas, a conversa A foi reaberta e o histórico do motor persistiu. Modelo retornado: `nvidia/nemotron-3.5-lightning-30b-a3b`. |
+| Conversa e retomada de sessão | **Passou no motor instalado** | Duas mensagens relacionadas no Projeto A, mesma conversa e perfil, modelo `nvidia/nemotron-3.5-lightning-30b-a3b`, `simulated=false`; fechar/reabrir `SessionStore` recuperou os quatro turnos. O teste usou configuração temporária `nvidia-fast` → Lightning. A configuração agora empacotada oferece o alias explícito `nvidia-lightning`. |
 | Retomada de projeto | **Passou** | Três processos CLI separados, mesma sessão, perfil e projeto `resume-project`; o NIM recuperou `ORBIT-741` nas duas retomadas. |
-| Memória NEMOS | **Passou no contrato do motor; interface Qt não revalidada nesta rodada** | Lista, busca, origem `user` e correção persistida foram consultadas no store NEMOS do wheel instalado. A revisão corrigida foi escolhida no turno seguinte com consentimento de compartilhamento limitado ao perfil de teste sintético. O smoke visual da janela abortou na inicialização do Qt (`SIGABRT`) sob pressão de memória do host; não chegou a abrir a tela. |
-| Tarefa do agente com autorização | **Falhou; candidata mantida** | Com Lightning real, `read_file` foi autorizado, mas a rodada pediu `share_context`; a primeira tentativa foi negada pelo roteiro e terminou `needs_input`. Na repetição, o roteiro permitia compartilhar apenas o arquivo sintético, mas o NIM devolveu resposta inválida (`INVALID_RESPONSE`) antes de qualquer outra autorização ou edição. Um teste separado com `nvidia/nemotron-3-super-120b-a12b` terminou `PROVIDER_UNAVAILABLE`. Nenhuma repetição alterou arquivo do usuário. |
+| Memória NEMOS | **Passou no contrato motor/JS; visual Qt pendente** | Lista, busca, origem e correção/CAS passaram com dados sintéticos. Em um perfil separado, a memória PINE rev1→rev2 foi autorizada como externa desde a origem e só no Projeto A; o NIM respondeu `PINE-731`, sem incluir registros de outros escopos. A sessão foi reaberta e o projeto A preservado. Outra preferência `local_only` e memória PINE local-only continuaram excluídas. O Qt abortou antes de abrir no host sem X11. |
+| Tarefa do agente com autorização | **Falhou; candidata mantida** | No modelo Lightning houve `INVALID_RESPONSE` antes da autorização em uma amostra. Com Super VL, leitura/edição/verificação sintéticas foram autorizadas e verificadas, mas o run terminou `stalled/repeated_outcome`; em outros ensaios, `share_context` negado levou a `needs_input/share_denied`. Não houve terminal `completed`. Todos os arquivos permaneceram em workspaces sintéticos. |
 
 ## Opt-in NVIDIA
 
@@ -19,10 +19,11 @@ O desktop aceita provedor NVIDIA somente quando iniciado explicitamente com `--a
 
 - Desktop: conversa, sessões/projetos e revisão NEMOS. O caminho de recuperação conserva o perfil e o projeto ativos.
 - CLI/TUI: continuam disponíveis pelo motor; a retomada de projeto acima foi exercitada pela CLI instalada.
+- NVIDIA: `mist-nvidia-setup` instala o perfil NIM empacotado em uma pasta nova, sem substituir configurações pessoais; o alias é `nvidia-lightning`.
 - Prévia identificada: controles demonstrativos da Atmosphere continuam identificados como prévia.
 - Adiados: importação de conversas HTML legadas e grafo NEMOS.
-- Verificado localmente: conversa, retomada de projeto, consultas/correção NEMOS no motor, tentativa autorizada do agente, instalação fora do checkout e wheel.
-- CI remota: verificar o workflow para o commit integrado exato; CI não executa inferência NIM.
-- Pendências desta candidata: conclusão do agente como `completed`, smoke visual NEMOS em host com memória disponível e verificação da primeira abertura sem provedor, exportação e controles demonstrativos.
+- Verificado localmente: instalação fora do checkout, hash do wheel original, conversa/sessão NIM, retomada de projeto, correção e recuperação NEMOS no motor/JS, e worker do agente até o limite descrito acima.
+- CI remota do commit `309df671c44ea402ba7af258e485483a7ade8041`: passou no push e no PR. A CI não executa inferência NIM.
+- Pendências desta candidata: repetir o aceite relevante no wheel rebuilt, conclusão do agente como `completed`, abrir a janela Qt em sessão gráfica, primeiro uso sem provedor, exportação pela UI e tornar anexos/ferramentas demonstrativos mais claros antes do envio.
 
 Não criar a tag nem publicar `v0.9.0` enquanto um percurso obrigatório falhar ou permanecer sem verificação.
