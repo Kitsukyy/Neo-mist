@@ -181,11 +181,15 @@ async function create(width=1440,saved={},failWrites=false,withPopovers=false,bl
  assert.equal(n('.v2-response-label').textContent,'Reconsiderando');
  n('.v2-response-state button').click();
  assert.ok(thinking.classList.contains('is-paused'));
- await notices.tick(1200);assert.deepEqual(savedMessages(),original);
+ await notices.tick(1200);
+ const interrupted=savedMessages();
+ assert.equal(interrupted[0].generationState,'interrupted');
+ assert.deepEqual(interrupted.map(({generationState,...message})=>message),original.map(({generationState,...message})=>message));
  n('.v2-response-state button').click();await notices.tick(1200);
  const retried=savedMessages();
  assert.notEqual(retried[1].text,original[1].text);
- assert.deepEqual(retried.slice(2),original.slice(2));
+ assert.deepEqual(retried.slice(2).map(({generationState,...message})=>message),
+  original.slice(2).map(({generationState,...message})=>message));
  assert.ok(Number.isFinite(retried[1].metrics.totalMs));
  const metrics=[...n('#messageList .response-metrics').children].map(node=>node.textContent);
  assert.match(metrics[0],/^\d+\.\d{2} S$/);

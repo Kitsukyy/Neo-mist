@@ -23,6 +23,7 @@ def default_audit_path() -> Path:
 
 def create_application(config_dir: Path | None = None, audit_path: Path | None = None,
                        *, allow_external: bool = False, api_key: str | None = None,
+                       allow_configured_external_models: bool = False,
                        memory_dir: Path | None = None, project: str | None = None,
                        identity_dir: Path | None = None, memory_backend: str | None = None) -> Application:
     settings, constitution, personality = load_config(config_dir)
@@ -31,20 +32,22 @@ def create_application(config_dir: Path | None = None, audit_path: Path | None =
     settings=settings.model_copy(update={'memory':settings.memory.model_copy(update={'backend':backend})})
     providers = {"fake": FakeModel()}
     if any(model.external for model in settings.models):
-        if not allow_external:
+        if not allow_external and not allow_configured_external_models:
             raise MistError(ErrorCode.EXTERNAL_DISABLED)
-        if api_key is None:
-            api_key=os.environ.get('NVIDIA_API_KEY') or load_nvidia_api_key(
-                Path.home()/'.config'/'neo-mist') or ''
-        providers["nvidia"] = NvidiaProvider(
-            api_key,
-            timeout=settings.provider_timeout_seconds, max_tokens=settings.max_output_tokens,
-            min_interval=settings.provider_min_interval_seconds,
-        )
+        if allow_external:
+            if api_key is None:
+                api_key=os.environ.get('NVIDIA_API_KEY') or load_nvidia_api_key(
+                    Path.home()/'.config'/'neo-mist') or ''
+            providers["nvidia"] = NvidiaProvider(
+                api_key,
+                timeout=settings.provider_timeout_seconds, max_tokens=settings.max_output_tokens,
+                min_interval=settings.provider_min_interval_seconds,
+            )
     if any(model.provider == 'ollama' for model in settings.models):
         from mist.ollama import OllamaProvider
         providers['ollama'] = OllamaProvider(timeout=settings.provider_timeout_seconds,
-                                              max_tokens=settings.max_output_tokens)
+                                              max_tokens=settings.max_output_tokens,
+                                              port=settings.local_ollama_port)
     if any(model.provider == 'llamacpp' for model in settings.models):
         from mist.llamacpp import LlamaCppProvider
         providers['llamacpp'] = LlamaCppProvider(timeout=settings.provider_timeout_seconds,

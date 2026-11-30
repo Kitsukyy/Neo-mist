@@ -25,9 +25,9 @@ const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve();
   const controllerA = new window.AbortController();
   const controllerB = new window.AbortController();
   const responseA = window.MistDesktop.generate('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', null,
-    'Conversa A', 'Primeira mensagem A', 'fake-fast', controllerA.signal);
+    'Conversa A', 'Primeira mensagem A', 'ollama-test-model', controllerA.signal);
   const responseB = window.MistDesktop.generate('bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb', null,
-    'Conversa B', 'Primeira mensagem B', 'fake-fast', controllerB.signal);
+    'Conversa B', 'Primeira mensagem B', 'ollama-test-model', controllerB.signal);
   await flush();
   assert.equal(submitted.length, 2);
   assert.notEqual(submitted[0].id, submitted[1].id);
@@ -46,7 +46,7 @@ const flush = async () => { for (let i = 0; i < 8; i++) await Promise.resolve();
   // completion from the previous request ID cannot settle the new request.
   const controllerRetry = new window.AbortController();
   const retry = window.MistDesktop.generate('aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', null,
-    'Conversa A', 'Nova tentativa A', 'fake-fast', controllerRetry.signal);
+    'Conversa A', 'Nova tentativa A', 'ollama-test-model', controllerRetry.signal);
   await flush();
   assert.notEqual(submitted[2].id, submitted[0].id);
   complete(submitted[0].id, JSON.stringify({text: 'resposta atrasada A'}));

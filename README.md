@@ -14,7 +14,7 @@ python3 -m venv .venv
 .venv/bin/mist-desktop
 ```
 
-A primeira abertura usa o **FakeModel**, um simulador identificado nas respostas. Ele permite conferir a instalação sem baixar pesos. Para conversar com um modelo de linguagem, inicie o provedor local e informe sua configuração com `mist-desktop --config-dir PASTA`. O seletor mostra os modelos dessa configuração. Com Ollama e o modelo de exemplo instalados, use `.venv/bin/mist-desktop --config-dir examples/ollama`.
+A configuração inicial permanece offline e identifica o simulador em cada resposta. Para modelos reais, `examples/desktop` oferece Ollama local e os modelos NVIDIA NIM Kimi K3.1 Pro, Nemotron 3.5 Super e Lightning 30B A3B. Instale `smollm2:135m` no Ollama para usar o caminho local. O NIM exige habilitação explícita: `.venv/bin/mist-desktop --config-dir examples/desktop --allow-nvidia-nim`. A seleção NVIDIA avisa que a conversa segue para NIM; em caso de falha não há fallback automático. O seletor marca o Lightning como opção de baixa latência e identifica o provedor de cada modelo.
 
 Conversas e preferências ficam no perfil da janela. A exportação em **Configurações → Dados** salva uma cópia. Uma conversa aberta anteriormente no navegador continua vinculada ao perfil daquele navegador.
 

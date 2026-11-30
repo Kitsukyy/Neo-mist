@@ -9,9 +9,10 @@ from mist.errors import ErrorCode, MistError
 from mist.schemas import ConversationMessage, Role, Sensitivity
 
 
-def open_app(config, state):
+def open_app(config, state, allow_nvidia_nim=False):
     return create_application(config, state / "audit.jsonl", memory_dir=state / "memory",
-                              identity_dir=state / "identity")
+                              identity_dir=state / "identity", allow_external=allow_nvidia_nim,
+                              allow_configured_external_models=True)
 
 
 def select_project(app, value):
@@ -37,8 +38,30 @@ def select_project(app, value):
     return project
 
 
-def generate(payload, config, state):
-    app = open_app(config, state)
+def selected_sensitivity(app):
+    model_id = (getattr(app, "selected_model", None)
+                or getattr(app.settings, "primary_model", None)
+                or getattr(app, "model", None))
+    if model_id is None:
+        return Sensitivity.LOCAL_ONLY
+    model = getattr(app, "router", None)
+    models = getattr(model, "models", {})
+    selected = models.get(model_id)
+    if selected is None:
+        selected = next((item for item in getattr(app.settings, "models", ()) if item.id == model_id), None)
+    return Sensitivity.EXTERNAL_ALLOWED if selected is not None and selected.external else Sensitivity.LOCAL_ONLY
+
+
+def response_diagnostics(app):
+    decision = getattr(app, "last_identity_decision", None)
+    preference = getattr(app, "last_preference_state", None)
+    selected = any(getattr(item, "selected", False) for item in getattr(preference, "selections", ()))
+    source = getattr(decision, "style_source", "default")
+    return {"preference_applied": bool(selected or source == "preference"), "style_source": source}
+
+
+def generate(payload, config, state, allow_nvidia_nim=False):
+    app = open_app(config, state, allow_nvidia_nim=allow_nvidia_nim)
     try:
         if "conversation_id" in payload:
             return generate_session(payload, app)
@@ -54,8 +77,9 @@ def generate(payload, config, state):
         app._history = history
         if payload["model"] != "auto":
             app.set_model(payload["model"])
-        answer = app.handle(messages[-1]["text"], Sensitivity.LOCAL_ONLY)
-        return {"text": answer.text, "simulated": answer.simulated, "model": answer.model}
+        answer = app.handle(messages[-1]["text"], selected_sensitivity(app))
+        return {"text": answer.text, "simulated": answer.simulated, "model": answer.model,
+                "diagnostics": response_diagnostics(app)}
     finally:
         app.close()
 
@@ -76,15 +100,16 @@ def generate_session(payload, app):
             raise MistError(ErrorCode.AUTHORIZATION_DENIED)
         session_store.resume(app, conversation_id)
     model = payload.get("model", "auto")
-    app.set_model(model)
+    if model != "auto":
+        app.set_model(model)
     text = payload.get("text")
     if not isinstance(text, str) or not text.strip() or len(text) > app.settings.max_input_chars:
         raise MistError(ErrorCode.INVALID_INPUT)
-    answer = app.handle(text, Sensitivity.LOCAL_ONLY)
+    answer = app.handle(text, selected_sensitivity(app))
     session_store.save(app, str(payload.get("title") or text[:100])[:100])
     return {"text": answer.text, "simulated": answer.simulated, "model": answer.model,
             "conversation_id": conversation_id, "project": app.project,
-            "profile": str(app.relationship.owner)}
+            "profile": str(app.relationship.owner), "diagnostics": response_diagnostics(app)}
 
 
 def memory_operation(payload, config, state):
@@ -147,11 +172,13 @@ def error_result(error):
     code = getattr(error, "code", None)
     messages = {
         ErrorCode.TOOL_CONFLICT: ("revision_conflict", "Esta memória mudou desde a consulta. Recarregue a revisão atual antes de tentar novamente."),
-        ErrorCode.PROVIDER_UNAVAILABLE: ("provider_unavailable", "O provedor local está indisponível. Confira se o modelo continua ativo e tente novamente."),
-        ErrorCode.PROVIDER_TIMEOUT: ("provider_timeout", "O provedor local demorou demais para responder. Você pode tentar novamente."),
+        ErrorCode.PROVIDER_UNAVAILABLE: ("provider_unavailable", "O provedor selecionado está indisponível. Confira se o destino está ativo e tente novamente."),
+        ErrorCode.PROVIDER_TIMEOUT: ("provider_timeout", "O provedor selecionado demorou demais para responder. Você pode tentar novamente."),
         ErrorCode.PROVIDER_AUTH: ("provider_auth", "O provedor recusou a autenticação configurada."),
         ErrorCode.RATE_LIMIT: ("provider_rate_limit", "O provedor limitou as solicitações. Aguarde e tente novamente."),
         ErrorCode.UNKNOWN_MODEL: ("unknown_model", "O modelo selecionado não está disponível nesta configuração."),
+        ErrorCode.EXTERNAL_DISABLED: ("external_disabled", "O NVIDIA NIM está desativado nesta sessão. Reabra com --allow-nvidia-nim para habilitá-lo."),
+        ErrorCode.GUARD_BLOCKED: ("privacy_blocked", "O envio foi bloqueado pela política de privacidade. Troque para um modelo local ou reveja o contexto autorizado."),
         ErrorCode.MEMORY_UNAVAILABLE: ("memory_unavailable", "O armazenamento local da Mist está indisponível."),
         ErrorCode.AUTHORIZATION_DENIED: ("authorization_denied", "Esta conversa ou memória não pertence ao perfil e projeto selecionados."),
         ErrorCode.PROJECT_NOT_FOUND: ("project_not_found", "O projeto selecionado não está disponível no motor local."),
@@ -166,6 +193,7 @@ def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--config-dir", type=Path)
     parser.add_argument("--state", type=Path, required=True)
+    parser.add_argument("--allow-nvidia-nim", action="store_true")
     args = parser.parse_args()
     try:
         payload = json.load(sys.stdin)
@@ -174,7 +202,7 @@ def main():
         elif payload.get("kind") == "project":
             result = project_operation(payload, args.config_dir, args.state)
         else:
-            result = generate(payload, args.config_dir, args.state)
+            result = generate(payload, args.config_dir, args.state, args.allow_nvidia_nim)
     except MistError as exc:
         result = error_result(exc)
     except Exception:

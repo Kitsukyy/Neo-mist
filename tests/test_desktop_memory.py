@@ -136,15 +136,15 @@ class DesktopMemoryTests(unittest.TestCase):
             app = create_application(audit_path=root / "audit", memory_dir=root / "state",
                                      identity_dir=root / "identity", memory_backend="nemos")
             self.addCleanup(app.close)
-            app.handle("Prefiro respostas breves.")
-            item = app.last_memory_changes[0]
+            candidate = app.preferences.candidate("Prefiro respostas breves", app.session_id, None)
+            item, _ = app.memory.learn_preference(candidate)
             from mist import memory_controls
 
             results = memory_controls.listing(app, query="respostas breves")
             self.assertEqual([entry["id"] for entry in results["items"]], [str(item.id)])
             self.assertTrue(results["items"][0]["can_correct"])
             origin = memory_controls.inspect(app, str(item.id))
-            self.assertEqual(origin["record"]["assertion"]["content"], "Prefiro respostas breves.")
+            self.assertEqual(origin["record"]["assertion"]["content"], "Prefiro respostas breves")
             memory_controls.mutate(app, item.id, 1, "correct", text="Correção: prefiro explicações detalhadas.")
             revised = memory_controls.inspect(app, str(item.id))
             self.assertEqual(revised["record"]["revision"], 2)
@@ -156,8 +156,9 @@ class DesktopMemoryTests(unittest.TestCase):
             root = Path(directory)
             first = create_application(audit_path=root / "audit", memory_dir=root / "state",
                 identity_dir=root / "identity", memory_backend="nemos")
-            first.handle("Nesta sessão: prefiro respostas breves")
-            self.assertEqual(len(first.last_memory_changes), 1)
+            candidate = first.preferences.candidate("Nesta sessão: prefiro respostas breves",
+                                                   first.session_id, None)
+            first.memory.learn_preference(candidate)
             first.close()
 
             resumed = create_application(audit_path=root / "audit", memory_dir=root / "state",

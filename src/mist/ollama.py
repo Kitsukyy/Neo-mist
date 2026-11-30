@@ -9,9 +9,10 @@ from mist.streaming import documents, interrupt_connection
 
 
 class OllamaProvider:
-    def __init__(self, *, timeout=45, max_tokens=512):
+    def __init__(self, *, timeout=45, max_tokens=512, port=11434):
         self.timeout = timeout
         self.max_tokens = max_tokens
+        self.port = port
 
     def generate(self, envelope):
         return self.generate_stream(envelope, Execution())
@@ -20,7 +21,7 @@ class OllamaProvider:
         if (envelope.model.external or envelope.model.provider != 'ollama'
                 or envelope.model.destination != 'ollama-local'):
             raise MistError(ErrorCode.GUARD_BLOCKED)
-        connection = http.client.HTTPConnection('127.0.0.1', 11434, timeout=self.timeout)
+        connection = http.client.HTTPConnection('127.0.0.1', self.port, timeout=self.timeout)
         response = None
         deadline = monotonic() + self.timeout
         def remaining():

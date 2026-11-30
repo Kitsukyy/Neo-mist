@@ -1,0 +1,24 @@
+{
+  "version": 1,
+  "autonomy_level": 0,
+  "agent_continuous": true,
+  "workspace_session_access": true,
+  "tools_enabled": false,
+  "default_mode": "AUTO",
+  "fast_model": "smollm2-local",
+  "primary_model": "smollm2-local",
+  "max_input_chars": 8000,
+  "max_context_chars": 16000,
+  "max_output_tokens": 1024,
+  "provider_timeout_seconds": 120,
+  "local_llamacpp_port": 18080,
+  "local_ollama_port": 11434,
+  "models": [
+    {"id":"smollm2-local","model_id":"smollm2:135m","provider":"ollama","external":false,"destination":"ollama-local"},
+    {"id":"nvidia-nemotron-3.5-super","model_id":"nvidia/nemotron-3.5-super-vl-120b-a12b","provider":"nvidia","external":true,"destination":"nvidia-integrate","enable_thinking":true},
+    {"id":"nvidia-nemotron-3.5-lightning","model_id":"nvidia/nemotron-3.5-lightning-30b-a3b","provider":"nvidia","external":true,"destination":"nvidia-integrate"},
+    {"id":"nvidia-kimi-k3.1-pro","model_id":"moonshotai/kimi-k3.1-pro","provider":"nvidia","external":true,"destination":"nvidia-integrate"}
+  ],
+  "allowed_external_destinations": ["nvidia-integrate"],
+  "memory": {"backend":"nemos","automatic":true,"max_items":5,"max_chars":2500}
+}

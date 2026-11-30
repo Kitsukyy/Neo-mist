@@ -4827,13 +4827,29 @@ globalThis.MistV2={install(api){
  const replyDrafts=Object.fromEntries(Object.entries(object(session.replyDrafts)).filter(([,text])=>typeof text==='string'&&text.trim()));
  const positions=new Map(),jobs=C.pendingController(),stopped=new Set(),retryTargets=new Map(),responseTimes=new Map();
  let currentDraft=null,saveTimer=0,lastChat=null;
- const inflight=new Map();
+ const inflight=new Map(),turnContexts=new Map();
+ let recoveredPending=false;
+ for(const conversation of api.chats){
+  for(const message of conversation.messages){
+   if(message.role!=='user')continue;
+   if(message.generationState==='pending'){message.generationState='interrupted';recoveredPending=true}
+   if(message.generationState==='interrupted')stopped.add(conversation.id);
+  }
+ }
+ if(recoveredPending)api.persist();
+ function setLatestTurnState(context,state){
+  const latest=context?.findLast(message=>message.role==='user');
+  if(latest)latest.generationState=state;
+ }
  const isPending=id=>jobs.has(id)||inflight.has(id);
  function stopResponse(id){
   const request=inflight.get(id);
-  if(!request)return jobs.stop(id);
-  inflight.delete(id);
-  request.abort();
+  const stoppedNow=request?true:jobs.stop(id);
+  if(!stoppedNow)return false;
+  const conversation=api.chats.find(item=>item.id===id);
+  setLatestTurnState(turnContexts.get(id)||conversation?.messages,'interrupted');api.persist();
+  turnContexts.delete(id);
+  if(request){inflight.delete(id);request.abort()}
   return true;
  }
  const chat=()=>api.chats.find(item=>item.id===api.selected);
@@ -5066,7 +5082,7 @@ globalThis.MistV2={install(api){
  let nextProgressVariant=0;
  const activityAction=button('Interromper',()=>{
   if(stopResponse(api.selected)){
-   responseTimes.get(api.selected).endedAt=performance.now();
+   const timing=responseTimes.get(api.selected);if(timing)timing.endedAt=performance.now();
    stopped.add(api.selected);
    syncConversation();
   }else resume(chat());
@@ -5220,7 +5236,9 @@ globalThis.MistV2={install(api){
   const startedAt=performance.now();
   const replaceIndex=target?conv.messages.indexOf(target):-1;
   const context=target?conv.messages.slice(0,replaceIndex):conv.messages;
+  turnContexts.set(conv.id,context);
   const latest=context.findLast(message=>message.role==='user');
+  setLatestTurnState(context,'pending');api.persist();
   const goal=latest?.goalStep,active=activeGoal(conv);
   responseTimes.set(conv.id,{startedAt,variant,planning:latest?.planning===true,goal:!!goal});
   const deliver=async()=>{
@@ -5240,14 +5258,16 @@ globalThis.MistV2={install(api){
       const messageText=latest.replyQuote?'Trecho citado: '+latest.replyQuote+'\n\n'+latest.text:latest.text;
       result=await window.MistDesktop.generate(engineConversationId(conv),project?{id:project.id,name:project.name,description:project.description||''}:null,
        conv.title,messageText,window.MistModels.getSelected().id,request.signal);
-      if(request.signal.aborted||conv.archivedAt||!api.chats.includes(conv))return;
+      if(request.signal.aborted||conv.archivedAt||!api.chats.includes(conv)){turnContexts.delete(conv.id);return}
      }finally{
       if(inflight.get(conv.id)===request)inflight.delete(conv.id);
      }
     }
     const text=result?result.text:reference+replyText(context);
-    const response={role:'assistant',text,sentAt:Date.now(),demonstration:!result,model:result?.model,progressVariant:variant,metrics:{totalMs:performance.now()-startedAt}};
+    const response={role:'assistant',text,sentAt:Date.now(),demonstration:!result||result.simulated===true,
+     simulated:result?.simulated===true,model:result?.model,progressVariant:variant,metrics:{totalMs:performance.now()-startedAt}};
     if(target)conv.messages[replaceIndex]=response;else conv.messages.push(response);
+    setLatestTurnState(context,'completed');turnContexts.delete(conv.id);
     if(!target&&goal&&active&&goal.revision===active.revision&&activeGoal(conv)===active)active.steps=goal.step;
     const openProgress=activityConversation===conv.id&&activityProgress.open;
     retryTargets.delete(conv.id);responseTimes.delete(conv.id);
@@ -5256,7 +5276,10 @@ globalThis.MistV2={install(api){
      api.renderMessages({animateAssistant:api.route==='chat',replaceIndex,openProgress});
     }
    }catch(error){
-    if(error.name==="AbortError")return;
+    if(error.name==="AbortError"){
+     setLatestTurnState(context,'interrupted');turnContexts.delete(conv.id);stopped.add(conv.id);api.persist();syncConversation();return;
+    }
+    setLatestTurnState(context,'failed');turnContexts.delete(conv.id);api.persist();
     const timing=responseTimes.get(conv.id);
     if(timing)timing.endedAt=performance.now();
     stopped.add(conv.id);api.notify(window.MistDesktop?error.message:'A prévia não conseguiu concluir a resposta. Você pode tentar novamente.');
@@ -5454,6 +5477,10 @@ globalThis.MistV2={install(api){
   if(window.MistDesktop)window.MistModels.setCatalog(window.mistDesktopCatalog);
   syncSelection();render(false);
  })();
+ window.addEventListener('mist:model-change',event=>{
+  if(event.detail?.reason==='user'&&event.detail.provider==='NVIDIA NIM')
+   api.notify('As próximas mensagens serão enviadas à NVIDIA NIM. Se houver falha, a Mist não trocará automaticamente para Ollama.');
+ });
 
  // Additional panels share the composer with the tools and model picker.
  const capabilitiesMenu=$('#capabilitiesMenu'),composerProjectMenu=$('#composerProjectMenu');

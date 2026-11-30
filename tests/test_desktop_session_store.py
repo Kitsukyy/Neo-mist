@@ -19,7 +19,8 @@ class DesktopSessionStoreTests(unittest.TestCase):
                 first.projects.create("project-a", "Projeto A", "Escopo A", first._source())
                 first.use_project("project-a")
                 first.session_id = session_id
-                first.handle("Prefiro respostas breves")
+                candidate = first.preferences.candidate("Prefiro respostas breves", session_id, "project-a")
+                first.memory.learn_preference(candidate)
                 store = SessionStore(first.require_memory(), owner=first.relationship.owner)
                 store.save(first, "Conversa A")
                 identity = first.relationship.owner
@@ -51,7 +52,6 @@ class DesktopSessionStoreTests(unittest.TestCase):
                                      identity_dir=root / "identity")
             app.projects.create("project-a", "Projeto A", "", app._source())
             app.use_project("project-a")
-            app.handle("Primeira mensagem")
             session_id = app.session_id
             SessionStore(app.require_memory(), owner=app.relationship.owner).save(app, "A")
             # A different owner cannot access the persisted conversation row.
@@ -95,8 +95,12 @@ class DesktopSessionStoreTests(unittest.TestCase):
                 self.assertEqual(resumed.memory.retrieve("beta-318", "project-b")[0].candidate.content,
                                  "Marcador exclusivo beta-318")
                 self.assertEqual(resumed.memory.retrieve("alfa-742", "project-b"), ())
-                resumed.handle("Qual é o marcador exclusivo do projeto B, beta-318?")
-                assembly = resumed.last_memory_assembly.text
+                from mist.context_budget import GenerationCounter
+                model = resumed.router.models[resumed.settings.primary_model]
+                assembly = resumed.memory.assemble_context(
+                    "Qual é o marcador exclusivo do projeto B, beta-318?", "project-b",
+                    settings=resumed.settings.memory, counter=GenerationCounter(model),
+                    token_budget=resumed.settings.memory.max_chars).text
                 self.assertIn("beta-318", assembly)
                 self.assertNotIn("alfa-742", assembly)
             finally:
@@ -110,7 +114,8 @@ class DesktopSessionStoreTests(unittest.TestCase):
                 identity_dir=root / "identity", memory_backend="nemos")
             try:
                 first.session_id = session_id
-                first.handle("Prefiro respostas breves")
+                candidate = first.preferences.candidate("Prefiro respostas breves", session_id, None)
+                first.memory.learn_preference(candidate)
                 SessionStore(first.require_memory(), owner=first.relationship.owner).save(first, "Conversa curta")
             finally:
                 first.close()
@@ -121,9 +126,16 @@ class DesktopSessionStoreTests(unittest.TestCase):
                 store = SessionStore(resumed.require_memory(), owner=resumed.relationship.owner)
                 _, fresh = store.resume(resumed, str(session_id))
                 self.assertTrue(fresh)
-                resumed.handle("Resuma a arquitetura do projeto.")
-                self.assertEqual(resumed.last_preference_state.style.value, "concise")
-                self.assertIn("declared", resumed.last_preference_state.rules)
+                items = resumed.preferences.load(resumed.session_id, resumed.project)
+                from types import SimpleNamespace
+                context = SimpleNamespace(task="unknown", needs=(), postures=(), style=None)
+                state = resumed.preferences.resolve(items, context, resumed.session_id, resumed.project,
+                                                    allow_confirmation=False)
+                decision, _, _ = resumed._resolve_identity("Resuma a arquitetura do projeto.", (), context,
+                    None, state, items)
+                self.assertEqual(state.style.value, "concise")
+                self.assertEqual(decision.style_source, "preference")
+                self.assertIn("declared", state.rules)
             finally:
                 resumed.close()
 

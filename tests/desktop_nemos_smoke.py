@@ -22,7 +22,9 @@ SNAPSHOT = r"""
   const inspector=document.querySelector('.nemos-memory-inspector');
   return JSON.stringify({
     ready:document.documentElement.dataset.mistReady==='v2' && !!window.MistDesktop,
-    panel:!!panel, list:list?.textContent||'', status:panel?.querySelector('[role=status]')?.textContent||'',
+    panel:!!panel, list:list?.textContent||'', cards:list?.querySelectorAll('.nemos-memory-card').length||0,
+    firstCard:list?.querySelector('.nemos-memory-card')?.innerText||'',
+    status:panel?.querySelector('[role=status]')?.textContent||'',
     error:panel?.querySelector('[role=alert]')?.textContent||'',
     inspectorHidden:inspector?.hidden ?? true, inspector:inspector?.textContent||'',
     editor:!!inspector?.querySelector('.nemos-memory-editor textarea')
@@ -41,7 +43,7 @@ def smoke_stage(stage, data_home, config):
     original_init = desktop.Engine.__init__
     run = QApplication.exec
 
-    def seed_and_init(engine, config_dir, state):
+    def seed_and_init(engine, config_dir, state, allow_nvidia_nim=False, external_model_ids=()):
         state_path[:] = [Path(state)]
         print(f"NEMOS UI engine start stage={stage} state={state}", flush=True)
         if stage == "edit" and not (Path(state) / "memory" / "nemos.sqlite3").exists():
@@ -51,7 +53,8 @@ def smoke_stage(stage, data_home, config):
                 memory_backend="nemos")
             try:
                 print("NEMOS UI seeding preference", flush=True)
-                app.handle("Prefiro respostas breves.")
+                preference = app.preferences.candidate("Prefiro respostas breves", app.session_id, None)
+                app.memory.learn_preference(preference)
                 print("NEMOS UI seeding projects", flush=True)
                 app.projects.create("project-a", "Projeto A", "Dados exclusivos A", app._source())
                 app.projects.create("project-b", "Projeto B", "Dados exclusivos B", app._source())
@@ -62,7 +65,8 @@ def smoke_stage(stage, data_home, config):
                 print("NEMOS UI seed complete", flush=True)
             finally:
                 app.close()
-        original_init(engine, config_dir, state)
+        original_init(engine, config_dir, state, allow_nvidia_nim=allow_nvidia_nim,
+                      external_model_ids=external_model_ids)
 
     def read_snapshot(view, callback):
         view.page().runJavaScript(SNAPSHOT, callback)
@@ -97,30 +101,30 @@ def smoke_stage(stage, data_home, config):
             current = phase[0]
             snapshots[0] += 1
             if last_reported[0] != current:
-                print(f"NEMOS UI stage={stage} phase={current}; status={snapshot['status']!r}; list={snapshot['list'][:140]!r}", flush=True)
+                print(f"NEMOS UI stage={stage} phase={current}; status={snapshot['status']!r}; cards={snapshot['cards']}; list={snapshot['list'][:140]!r}", flush=True)
                 last_reported[0] = current
             elif snapshots[0] % 20 == 0:
-                print(f"NEMOS UI waiting phase={current}; status={snapshot['status']!r}; error={snapshot['error']!r}; inspector={snapshot['inspector'][:100]!r}", flush=True)
+                print(f"NEMOS UI waiting phase={current}; status={snapshot['status']!r}; cards={snapshot['cards']}; first={snapshot['firstCard'][:140]!r}; error={snapshot['error']!r}; inspector={snapshot['inspector'][:100]!r}", flush=True)
             if current == "open-memory":
                 command(view, "document.querySelector('[data-nav=memory]').click()")
                 advance("wait-global")
-            elif current == "wait-global" and "Prefiro respostas breves." in snapshot["list"]:
+            elif current == "wait-global" and "Prefiro respostas breves" in snapshot["list"]:
                 command(view, """
                   (()=>{const input=document.querySelector('.nemos-memory-search input');
                     input.value='respostas breves';input.dispatchEvent(new Event('input'));})()
                 """)
                 advance("wait-search")
-            elif current == "wait-search" and time.monotonic()-phase_started[0] > 0.6 and "Prefiro respostas breves." in snapshot["list"] and "Consultando" not in snapshot["status"]:
+            elif current == "wait-search" and time.monotonic()-phase_started[0] > 0.6 and "Prefiro respostas breves" in snapshot["list"] and "Consultando" not in snapshot["status"]:
                 command(view, """
                   (()=>{const card=[...document.querySelectorAll('.nemos-memory-card')]
-                    .find(node=>node.textContent.includes('Prefiro respostas breves.'));
+                    .find(node=>node.textContent.includes('Prefiro respostas breves'));
                     card?.querySelector('button')?.click();})()
                 """)
                 advance("wait-origin")
             elif current == "wait-origin" and "Fontes" in snapshot["inspector"]:
                 command(view, """
                   (()=>{const card=[...document.querySelectorAll('.nemos-memory-card')]
-                    .find(node=>node.textContent.includes('Prefiro respostas breves.'));
+                    .find(node=>node.textContent.includes('Prefiro respostas breves'));
                     [...(card?.querySelectorAll('button')||[])].find(button=>button.textContent==='Corrigir')?.click();})()
                 """)
                 advance("wait-editor")

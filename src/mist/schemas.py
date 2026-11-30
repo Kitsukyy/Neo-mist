@@ -145,6 +145,7 @@ class Settings(StrictModel):
     provider_min_interval_seconds: float = Field(default=2.1, ge=2.1, le=120, allow_inf_nan=False)
     max_output_tokens: int = Field(default=8192, ge=1, le=32768)
     local_llamacpp_port: int = Field(default=18080, ge=1024, le=65535)
+    local_ollama_port: int = Field(default=11434, ge=1024, le=65535)
     memory: MemorySettings = Field(default_factory=MemorySettings)
     initiative_level: Literal['off', 'conservative', 'balanced', 'proactive'] = 'conservative'
     communication_enabled: bool = True

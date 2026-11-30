@@ -115,7 +115,7 @@ class DesktopSessionTests(unittest.TestCase):
         error = MistError(ErrorCode.PROVIDER_UNAVAILABLE)
         result = desktop_worker.error_result(error)
         self.assertEqual(result["code"], "provider_unavailable")
-        self.assertIn("provedor local está indisponível", result["error"])
+        self.assertIn("provedor selecionado está indisponível", result["error"])
         self.assertNotIn("external", result)
 
 
