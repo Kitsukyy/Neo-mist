@@ -106,7 +106,8 @@ def smoke(config=None, preview=None):
         assert not failure, failure
         assert len(replies) == 3, "Missing replies after switching between conversations"
         assert list(Path(tmp).rglob("audit.jsonl")), "Engine audit missing"
-        memory_db = next(Path(tmp).rglob("memory.sqlite3"), None)
+        memory_db = next((candidate for name in ("memory.sqlite3", "nemos.sqlite3")
+                          for candidate in Path(tmp).rglob(name)), None)
         assert memory_db is not None, "Persistent engine memory/session store missing"
         with sqlite3.connect(memory_db) as database:
             rows = database.execute("SELECT id,project,data FROM conversations ORDER BY title").fetchall()
