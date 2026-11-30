@@ -85,6 +85,12 @@ Também foram feitos ensaios controlados do worker real com Qwen3 4B Q4_K_M loca
 
 Conclusão dos modelos testados: ferramentas, autorização, efeitos e recibos funcionam; nenhum dos dois modelos locais produziu uma conclusão limpa e confiável após cumprir a tarefa. Mantenha essa limitação distinta da validação automatizada do adaptador e dos resultados reais aplicados. Não considere uma resposta `completed` sem chamada e recibo da ferramenta como prova de leitura.
 
+### Conclusão limpa com verificação (30/11/2026)
+
+Um ensaio posterior corrigiu a instrução da tarefa para obedecer ao gate de verificação: Qwen3 1.7B via llama.cpp local leu `acceptance.txt`, alterou `status=blue` para `status=green` e chamou `verify_file` usando o digest do recibo de edição. Na janela Qt, o controlador de aceite autorizou as três solicitações, cada cartão mostrou `switch-project-a` e o recurso `acceptance.txt`. Run `f9c17035-3961-40f7-9fc9-47166f841b10`, sessão `ffffffff-ffff-4fff-8fff-ffffffffffff`, terminou `completed` (`model_completed`), com 4 ciclos, 4 inferências e 3 chamadas de ferramenta. O relatório do motor marcou `verified`: `readable`, `digest_matches` e `workspace_unchanged` verdadeiros.
+
+Recibos observados: leitura `ea4f331b-6c9e-48fd-9dc6-6dfcd0301909`; edição aplicada `0577d9d5-2fb0-4972-95a6-a723276344b1`, diff `status=blue` → `status=green`, SHA-256 `4530a10289dd623e3890615761c7b5d0be0a653069315b975db00fa8d5fcbef4`; verificação `4d6e0a1c-2a83-4c4e-b6de-90245f615f7a`, com o mesmo digest verificado. O arquivo lido diretamente do workspace após a janela fechar contém `status=green\n` e esse SHA-256. Esta é uma conclusão limpa para o percurso local de leitura, edição autorizada e verificação. Os ensaios anteriores de repetição e os limites de retomada continuam registrados acima; este resultado não comprova por si só a troca de projeto durante uma inferência real.
+
 ## Capacidades fora do catálogo desktop
 
 O worker desktop projeta `ToolSystem.discover(agent_only=True)`; consulte `available_tools` no evento `started` da execução:
