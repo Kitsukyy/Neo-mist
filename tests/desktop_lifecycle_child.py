@@ -55,10 +55,11 @@ def inspect():
             if calls_file.read_text().strip()=="2" and state["simulatedReply"]:QApplication.quit()
     view.page().runJavaScript("""(()=>{if(document.documentElement.dataset.mistReady!=='v2')return '';
       const saved=JSON.parse(localStorage.getItem('mist-workspace-v3')||'{}'),chats=saved.chats||[];
+      const selectedChat=chats.find(chat=>chat.id===saved.selected);
       const node=document.querySelector('.v2-response-state');
       return JSON.stringify({ready:true,chats,selected:saved.selected,toast:document.querySelector('#toast')?.textContent||'',
        activityLabel:node?.querySelector('.v2-response-label')?.textContent||'',
-       retryableTurn:chats.some(chat=>chat.messages.some(message=>message.role==='user'&&message.text==='Turno pendente de teste'&&['pending','failed','interrupted'].includes(message.generationState))),
+       retryableTurn:!!selectedChat?.messages.some(message=>message.role==='user'&&message.text==='Turno pendente de teste'&&['pending','failed','interrupted'].includes(message.generationState)),
        continueVisible:!node.hidden&&node.querySelector('.v2-response-label')?.textContent==='Resposta interrompida.'&&node.querySelector('button')?.textContent==='Continuar',
        actionHandler:typeof node.querySelector('.v2-text-button')?.onclick,calls:Number(%s),
        simulatedReply:chats.some(chat=>chat.messages.some(message=>message.role==='assistant'&&message.text.includes('[RESPOSTA SIMULADA DO TESTE]')))})})()""" % calls_file.read_text().strip(),evaluate)

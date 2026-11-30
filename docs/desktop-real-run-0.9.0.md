@@ -11,7 +11,7 @@
 
 ## Simulação e inspeção
 
-- O teste de interrupção/reabertura usa um servidor local de teste que segura a primeira chamada e responde à retomada manual com `[RESPOSTA SIMULADA DO TESTE]`. Isso verifica o ciclo de vida da interface e da fila, não avalia qualidade de modelo.
+- Os testes de ciclo de vida usam um servidor local de teste, não um modelo. Um caso mantém a chamada ativa, clica em Interromper, faz o servidor tentar enviar uma resposta atrasada e confirma que ela não aparece; em seguida uma nova mensagem no mesmo chat recebe uma resposta na mesma rota. Outro caso fecha e reabre a janela, exige Continuar manualmente e confirma que o mesmo ID de conversa permanece selecionado.
 - A indisponibilidade e recuperação do provedor são cobertas pelo teste de rota/erro e nova tentativa. Não foram apresentadas como inferência real.
 - A verificação instalada da aba Memórias semeia registros de teste no NEMOS e exercita lista, busca, origem, correção com revisão, troca de Projeto A para B e reabertura do processo. As chamadas de memória são reais; os dados são fixture local.
 - Inspeção do motor confirmou restauração do histórico pelo `SessionStore`, mesmo owner de perfil, vínculo fixo de projeto e preferência aplicada pelo resolvedor do motor. A montagem de contexto em testes confirmou que `alfa-742` do Projeto A não entra no contexto do Projeto B.

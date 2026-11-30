@@ -14,8 +14,9 @@ ROOT = Path(__file__).resolve().parents[1]
 
 
 class DelayedProvider:
-    def __init__(self, calls_file, port):
+    def __init__(self, calls_file, port, late_response_file=None):
         self.calls_file = Path(calls_file)
+        self.late_response_file = Path(late_response_file) if late_response_file else None
         self.release_first = threading.Event()
         self.count = 0
         self.lock = threading.Lock()
@@ -32,6 +33,18 @@ class DelayedProvider:
                     owner.requests.append(request)
                 if count == 1:
                     owner.release_first.wait(20)
+                    body = (json.dumps({"message":{"role":"assistant","content":
+                        "[RESPOSTA SIMULADA DO TESTE] Resposta atrasada após cancelamento."},"done":True})+"\n").encode()
+                    if owner.late_response_file:
+                        owner.late_response_file.write_text("attempted")
+                    try:
+                        self.send_response(200)
+                        self.send_header("Content-Type", "application/x-ndjson")
+                        self.send_header("Content-Length", str(len(body)))
+                        self.end_headers()
+                        self.wfile.write(body)
+                    except OSError:
+                        pass
                     return
                 body = (json.dumps({"message":{"role":"assistant","content":
                     "[RESPOSTA SIMULADA DO TESTE] Continuação manual concluída."},"done":True})+"\n").encode()
@@ -137,13 +150,77 @@ class DesktopColdPendingTurnTests(unittest.TestCase):
                 first=subprocess.run(command+["start"],cwd=ROOT,env=environment,capture_output=True,text=True,timeout=90)
                 self.assertEqual(first.returncode,0,first.stdout+first.stderr)
                 self.assertEqual(calls_file.read_text(),"1","First turn did not reach the local provider double")
+                first_selected = json.loads((root/"ui-state.json").read_text())["selected"]
+                self.assertTrue(first_selected, "First conversation was not selected before closing")
                 provider.release_first.set()
                 second=subprocess.run(command+["reopen"],cwd=ROOT,env=environment,capture_output=True,text=True,timeout=90)
                 self.assertEqual(second.returncode,0,second.stdout+second.stderr)
                 self.assertEqual(calls_file.read_text(),"2","Reopen auto-submitted or Continue did not send once")
+                self.assertEqual(json.loads((root/"ui-state.json").read_text())["selected"], first_selected,
+                                 "Reopen selected a different conversation")
                 self.assertEqual(provider.count,2)
                 self.assertEqual(provider.requests[1]["model"],"delayed-test-double")
             finally:
+                provider.close()
+
+    def test_cancelled_generation_discards_a_late_provider_response(self):
+        import time
+        with tempfile.TemporaryDirectory() as directory:
+            root = Path(directory)
+            config = root / "config"
+            config.mkdir()
+            source_config = ROOT / "examples/ollama"
+            settings = json.loads((source_config / "settings.json").read_text())
+            settings["models"][0]["model_id"] = "delayed-test-double"
+            settings["provider_timeout_seconds"] = 40
+            with socket.socket() as probe:
+                probe.bind(("127.0.0.1", 0))
+                port = probe.getsockname()[1]
+            settings["local_ollama_port"] = port
+            (config / "settings.json").write_text(json.dumps(settings))
+            for name in ("constitution.json", "personality.json"):
+                shutil.copy(source_config / name, config / name)
+            calls_file = root / "provider-calls"
+            calls_file.write_text("0")
+            cancel_file = root / "cancel-requested"
+            late_file = root / "late-response-attempted"
+            provider = DelayedProvider(calls_file, port, late_file)
+            child = None
+            try:
+                provider.start()
+                environment = dict(os.environ)
+                environment.update({
+                    "PYTHONPATH": str(ROOT / "src"), "QTWEBENGINE_DISABLE_SANDBOX":"1",
+                    "XDG_DATA_HOME":str(root/"data"), "XDG_CONFIG_HOME":str(root/"settings-home"),
+                    "XDG_CACHE_HOME":str(root/"cache"), "MIST_TEST_CONFIG":str(config),
+                    "MIST_TEST_PROVIDER_CALLS":str(calls_file),
+                    "MIST_TEST_CANCEL_FILE":str(cancel_file), "MIST_TEST_LATE_FILE":str(late_file),
+                })
+                command = [os.environ.get("PYTHON", "python"), str(ROOT / "tests/desktop_cancel_late_child.py")]
+                child = subprocess.Popen(command, cwd=ROOT, env=environment,
+                    stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+                deadline = time.monotonic() + 30
+                while time.monotonic() < deadline and not cancel_file.exists() and child.poll() is None:
+                    time.sleep(0.1)
+                if not cancel_file.exists():
+                    provider.release_first.set()
+                    stdout, stderr = child.communicate(timeout=45)
+                    self.fail("GUI did not cancel the active request. " + stdout + stderr)
+                self.assertEqual(calls_file.read_text(), "1")
+                provider.release_first.set()
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline and not late_file.exists():
+                    time.sleep(0.05)
+                self.assertTrue(late_file.exists(), "Test provider never attempted its delayed response")
+                stdout, stderr = child.communicate(timeout=45)
+                self.assertEqual(child.returncode, 0, stdout + stderr)
+                self.assertEqual(provider.count, 2)
+                self.assertEqual([request["model"] for request in provider.requests],
+                                 ["delayed-test-double", "delayed-test-double"])
+            finally:
+                if child is not None and child.poll() is None:
+                    child.kill()
+                    child.wait(timeout=5)
                 provider.close()
 
     def test_provider_error_is_shown_and_same_route_recovers_after_continue(self):
