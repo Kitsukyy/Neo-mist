@@ -1,0 +1,20 @@
+{
+  "version": 1,
+  "autonomy_level": 0,
+  "agent_continuous": true,
+  "workspace_session_access": true,
+  "tools_enabled": false,
+  "default_mode": "AUTO",
+  "fast_model": "fake-fast",
+  "primary_model": "fake-primary",
+  "max_input_chars": 32000,
+  "max_context_chars": 64000,
+  "max_output_tokens": 8192,
+  "local_llamacpp_port": 18080,
+  "models": [
+    {"id": "fake-fast", "provider": "fake", "model_id": "fake-fast", "external": false, "destination": "offline"},
+    {"id": "fake-primary", "provider": "fake", "model_id": "fake-primary", "external": false, "destination": "offline"}
+  ],
+  "allowed_external_destinations": []
+}
+

@@ -1,0 +1,37 @@
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "neo-mist"
+dynamic = ["version"]
+description = "Aplicativo desktop da Mist com Atmosphere e motor conversacional local"
+readme = "README.md"
+license = "Apache-2.0"
+requires-python = ">=3.11"
+dependencies = ["pydantic>=2.13.5,<3", "packaging>=24,<27", "PyQt6>=6.8,<7", "PyQt6-WebEngine>=6.8,<7"]
+
+[project.optional-dependencies]
+browser = ["playwright>=1.64,<1.65"]
+tui = ["textual>=8.2.8,<9"]
+local = ["tokenizers==0.22.1"]
+
+[project.scripts]
+mist = "mist.cli:main"
+mist-desktop = "mist.desktop:main"
+mist-nvidia-setup = "mist.nvidia_setup:main"
+mist-ui = "mist.ui:main"
+mist-tui = "mist.tui:main"
+mist-browser = "mist.browser.cli:main"
+mist-files = "mist.files_cli:main"
+
+[tool.setuptools.dynamic]
+version = {attr = "mist.__version__"}
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["mist", "mist.*", "nemos"]
+namespaces = false
+
+[tool.setuptools.package-data]
+mist = ["defaults/*.json", "defaults/nvidia/*.json", "web/*", "atmosphere/*"]

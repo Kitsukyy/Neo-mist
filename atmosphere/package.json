@@ -1,0 +1,17 @@
+{
+  "name": "mist-atmosphere",
+  "version": "0.9.0",
+  "private": true,
+  "description": "Mist Atmosphere V2 — interface local e distribuição independente",
+  "scripts": {
+    "test": "node --test tests/core-v2.test.cjs tests/desktop-bridge.test.cjs tests/agent-task-adapter.test.cjs tests/agent-task-panel.test.cjs tests/agent-task-qt-transport.test.cjs && node tests/dom-v2.cjs && node tests/nemos-memory-dom.cjs",
+    "build": "python3 scripts/build.py",
+    "check": "python3 scripts/build.py --check"
+  },
+  "engines": {
+    "node": "^20.19.0 || ^22.12.0 || >=24.0.0"
+  },
+  "devDependencies": {
+    "jsdom": "27.2.0"
+  }
+}
